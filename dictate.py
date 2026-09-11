@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import queue
 import re
 import subprocess
@@ -508,7 +509,10 @@ def main() -> None:
         audio.close()
         audio.manager.stop()
         cfg_mod.watcher.stop()
-        sys.exit(0)
+        monitor.stop()
+        # Skip interpreter teardown: the Qt daemon thread can't be torn down
+        # safely from here and corrupts the heap during normal exit
+        os._exit(0)
     except Exception as e:
         print(f"[Fatal] {e}")
         import traceback
@@ -516,7 +520,8 @@ def main() -> None:
         audio.close()
         audio.manager.stop()
         cfg_mod.watcher.stop()
-        sys.exit(1)
+        monitor.stop()
+        os._exit(1)
 
 
 if __name__ == "__main__":

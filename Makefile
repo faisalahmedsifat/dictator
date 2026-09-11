@@ -3,7 +3,7 @@ VENV := .venv
 PYTHON := $(VENV)/bin/python
 PIP := $(VENV)/bin/pip
 
-.PHONY: install run stop status logs clean docker-build docker-run help
+.PHONY: install run config stop status logs clean docker-build docker-run help
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
@@ -28,6 +28,9 @@ run: ## Run manually (stops service first)
 run-device: ## Run with device selection (usage: make run-device DEVICE="name")
 	@systemctl --user stop dictator 2>/dev/null || true
 	@$(PYTHON) -u dictate.py --device "$(DEVICE)"
+
+config: ## Open the settings app
+	@$(PYTHON) -m src.settings_app
 
 stop: ## Stop the systemd service
 	@systemctl --user stop dictator

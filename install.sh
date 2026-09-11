@@ -29,6 +29,9 @@ if [ -n "$MISSING" ]; then
     read -p "  Press Enter to continue or Ctrl+C to abort..."
 fi
 
+echo "  Qt overlay libraries (needed by PySide6):"
+echo "    sudo apt install libxcb-cursor0 libxcb-xinerama0 libxkbcommon-x11-0 libegl1 libgl1"
+
 # --- 2. Python Environment ---
 echo ""
 echo "[2/4] Setting up Python environment..."
@@ -74,27 +77,12 @@ fi
 echo "  Caching Whisper base.en model..."
 "$VENV_DIR/bin/python" -c "from faster_whisper import WhisperModel; WhisperModel('base.en', device='cpu', compute_type='int8')" 2>/dev/null
 
-# --- 4. Select Microphone & Setup Service ---
+# --- 4. Setup Service ---
 echo ""
-echo "[4/4] Selecting microphone..."
-echo "  Available input devices:"
-echo "  ---"
-"$VENV_DIR/bin/python" src/list_devices.py
-echo "  ---"
-read -p "  Enter device ID [default: system default]: " DEV_ID
+echo "[4/4] Setting up systemd service..."
 
-DEVICE_ARG=""
-if [ -n "$DEV_ID" ]; then
-    DEV_NAME=$("$VENV_DIR/bin/python" -c "import sounddevice as sd; print(sd.query_devices(int($DEV_ID))['name'])")
-    echo "  Selected: '$DEV_NAME'"
-    DEVICE_ARG="--device \"$DEV_NAME\""
-else
-    echo "  Using system default."
-fi
-
-# --- Systemd Service ---
-echo ""
-echo "  Setting up systemd service..."
+# Microphone and all other settings are configured via the settings app
+# (dictator-config). The service reads ~/.config/dictator/config.toml.
 
 systemctl --user stop dictator 2>/dev/null || true
 systemctl --user disable dictator 2>/dev/null || true
@@ -116,8 +104,10 @@ Environment=PYTHONUNBUFFERED=1
 Environment=DISPLAY=$X_DISPLAY
 Environment=XAUTHORITY=$X_AUTH
 Environment=PATH=$PATH
+Environment=QT_QPA_PLATFORM=xcb
+Environment=QT_LOGGING_RULES=*.warning=false
 WorkingDirectory=$SCRIPT_DIR
-ExecStart=$SCRIPT_DIR/dictator.sh $DEVICE_ARG
+ExecStart=$SCRIPT_DIR/dictator.sh
 Restart=always
 RestartSec=3
 
@@ -129,6 +119,20 @@ systemctl --user daemon-reload
 systemctl --user enable dictator
 systemctl --user restart dictator
 
+# Desktop entry for the settings app
+DESKTOP_FILE="$HOME/.local/share/applications/dictator-config.desktop"
+mkdir -p "$(dirname "$DESKTOP_FILE")"
+cat > "$DESKTOP_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Dictator Settings
+Comment=Configure the Dictator voice assistant
+Exec=$SCRIPT_DIR/dictator.sh --settings
+Icon=audio-input-microphone
+Terminal=false
+Categories=Settings;Utility;
+EOF
+
 echo ""
 echo "==================================="
 echo " Installation Complete!"
@@ -136,8 +140,10 @@ echo "==================================="
 echo ""
 echo " Service status:  systemctl --user status dictator"
 echo " View logs:       journalctl --user -u dictator -f"
-echo " Manual run:      ./dictator.sh $DEVICE_ARG"
+echo " Manual run:      ./dictator.sh"
+echo " Settings app:    dictator-config (or ./dictator.sh --settings)"
 echo ""
 echo " Usage:"
 echo "   Say 'Hey Jarvis' or press F9 (dictate) / F10 (agent)"
+echo "   Configure your microphone in the Settings app"
 echo ""

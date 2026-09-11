@@ -23,7 +23,7 @@ dependencies = [
 
 [project.scripts]
 dictator = "dictate:main"
-dictator-config = "settings_app_entry:main"
+dictator-config = "src.settings_app:main"
 
 [build-system]
 requires = ["hatchling"]

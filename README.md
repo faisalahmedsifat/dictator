@@ -88,11 +88,13 @@ docker run --rm -it --privileged --net=host \
 
 ### Hotkeys
 
+All hotkeys are rebindable in the Settings app.
+
 | Key | Action |
 |-----|--------|
-| **F9** | Toggle dictation mode |
+| **F9** (or **Ctrl+Space**) | Toggle dictation mode |
 | **F10** | Toggle agent mode |
-| **Ctrl+Space** | Toggle overlay |
+| **Shift+Alt+Space** | Toggle overlay |
 | **Ctrl+Alt+Enter** | Toggle log panel |
 | **Ctrl+Shift+Enter** | Hide all UI |
 
@@ -107,11 +109,32 @@ The agent (powered by Claude CLI) understands natural language for:
 
 ### CLI Options
 
+CLI arguments override the config file (`~/.config/dictator/config.toml`).
+
 ```bash
 python dictate.py --device "USB Mic"     # specify microphone
 python dictate.py --model small.en       # larger Whisper model
 python dictate.py --no-partial           # disable live partial text
 ```
+
+## Configuration
+
+Everything is configurable from the Settings app:
+
+```bash
+make config                    # or: ./dictator.sh --settings
+```
+
+- **Audio**: preferred microphone, automatic fallback when it's missing, and
+  auto-switch-back when it returns (matched by name, so USB port changes
+  and serial-number changes don't break it)
+- **Transcription**: Whisper model size, live partial typing
+- **Wake word**: enable/disable, detection threshold
+- **Hotkeys**: rebind every hotkey with a key-capture UI
+- **Appearance**: animations, audio visualizer, overlay opacity
+- **Service**: status, restart
+
+Most settings apply live (within ~2s); the Whisper model requires a restart.
 
 ## Status Indicators
 
@@ -122,6 +145,9 @@ python dictate.py --no-partial           # disable live partial text
 | Blue | Agent — processing commands |
 | Yellow | Processing — executing a tool |
 
+While you speak, the overlay shows a live audio-reactive visualizer, and the
+status pill pulses. When the agent is thinking, animated dots appear.
+
 ## Management
 
 ```bash
@@ -129,6 +155,7 @@ make status         # check service status
 make logs           # follow live logs
 make stop           # stop the service
 make run            # run manually (debug)
+make config         # open the settings app
 make devices        # list audio devices
 make uninstall      # remove service and venv
 ```
