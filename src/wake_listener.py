@@ -22,6 +22,7 @@ class WakeWordListener:
 
         print(f"[Wake] Loading models: {models}")
         self.model = Model(wakeword_models=models)
+        self.threshold = DETECTION_THRESHOLD
 
     def process_chunk(self, chunk: np.ndarray) -> str | None:
         """
@@ -35,7 +36,7 @@ class WakeWordListener:
 
         for mdl_name in self.model.prediction_buffer:
             score = self.model.prediction_buffer[mdl_name][-1]
-            if score > DETECTION_THRESHOLD:
+            if score > self.threshold:
                 self.model.reset()
                 return mdl_name
 

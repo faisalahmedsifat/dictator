@@ -17,10 +17,13 @@ dependencies = [
     "psutil>=5.9.0",
     "scikit-learn>=1.0",
     "requests>=2.0",
+    "PySide6>=6.8",
+    "tomli-w>=1.0",
 ]
 
 [project.scripts]
-dictator = "dictator.__main__:main"
+dictator = "dictate:main"
+dictator-config = "settings_app_entry:main"
 
 [build-system]
 requires = ["hatchling"]

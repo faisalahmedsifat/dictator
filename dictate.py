@@ -2,15 +2,19 @@
 from __future__ import annotations
 
 import argparse
+import queue
 import re
 import subprocess
 import sys
 import time
 from enum import IntEnum
 
+import sounddevice as sd
 from pynput.keyboard import GlobalHotKeys
 
+from src import config as cfg_mod
 from src.audio import fetch_audio, play_sound, start_stream
+from src.devices import DeviceManager, resolve
 from src.transcriber import force_reset, load_model, transcribe_loop
 from src.inject import backspace, type_text
 from src.wake_listener import WakeWordListener
@@ -23,6 +27,8 @@ DICTATION_KEYWORDS = ("dictat", "typing", "typ", "write this")
 AGENT_KEYWORDS = ("start agent", "co-pilot", "copilot", "lets talk", "let's talk")
 EXIT_COMMANDS = ("stop", "exit", "quit", "go to sleep", "close agent")
 
+config = cfg_mod.load()
+
 
 class State(IntEnum):
     IDLE = 0
@@ -34,6 +40,9 @@ class State(IntEnum):
 current_state = State.IDLE
 exit_flag = False
 committed = ""
+hotkey_listener: GlobalHotKeys | None = None
+wake_processor: WakeWordListener | None = None
+audio_manager: AudioManager | None = None
 
 
 def notify(message: str) -> None:
@@ -44,6 +53,102 @@ def notify(message: str) -> None:
         )
     except FileNotFoundError:
         pass
+
+
+class AudioManager:
+    """Owns the audio stream; supports reopening when the mic changes.
+
+    Device events land in a queue (fed by the DeviceManager watcher thread);
+    the main loop drains it at a safe point (between state iterations).
+    """
+
+    def __init__(self):
+        self.stream = None
+        self.stream_iterator = None
+        self.device_events: queue.Queue = queue.Queue()
+        self.manager = DeviceManager(on_event=self.device_events.put)
+        self._pending_switch: str | None = None  # device name to switch to at next safe point
+
+    def open(self) -> bool:
+        """Open (or reopen) the stream on the best device. Returns True on success."""
+        self.close()
+
+        preferred = config.audio.preferred_device or None
+        self.manager.update_settings(
+            config.audio.preferred_device,
+            config.audio.fallback_enabled,
+            config.audio.auto_switch_back,
+        )
+
+        index, reason = resolve(preferred)
+        if index is None:
+            print("[Audio] No input devices available")
+            return False
+
+        try:
+            stream = start_stream(device_index=index)
+            stream.start()
+        except Exception as e:
+            print(f"[Audio] Failed to open device {index}: {e}")
+            return False
+
+        name = sd.query_devices(index)["name"]
+        self.stream = stream
+        self.manager.set_current(index, name)
+        print(f"[Audio] Streaming from '{name}' ({reason})")
+        if reason.startswith("fallback") and preferred:
+            notify(f"Mic: '{preferred}' not found - using '{name}'")
+        self.stream_iterator = fetch_audio()
+        force_reset()
+        return True
+
+    def close(self) -> None:
+        if self.stream is not None:
+            try:
+                self.stream.close()
+            except Exception:
+                pass
+            self.stream = None
+            self.stream_iterator = None
+            self.manager.set_current(None, "")
+
+    def pump(self) -> None:
+        """Process device events. Called from the main loop each iteration.
+
+        Switches are deferred to a safe point: only when the state machine is
+        IDLE (state handlers hold a reference to the current generator, so
+        swapping the stream mid-dictation would corrupt them).
+        """
+        try:
+            event = self.device_events.get_nowait()
+        except queue.Empty:
+            event = None
+
+        if event is None and not self._pending_switch:
+            return
+
+        if event:
+            if event.kind == "switched":
+                self._pending_switch = event.device_name
+            elif event.kind == "lost":
+                notify("Microphone lost - waiting for a device")
+                print("[Audio] Current mic lost and no fallback available")
+            elif event.kind == "restored":
+                print(f"[Audio] Device restored: {event.device_name}")
+
+        if self._pending_switch and current_state == State.IDLE:
+            target, self._pending_switch = self._pending_switch, None
+            current = self.manager.current_name
+            if target != current:
+                print(f"[Audio] Switching mic: '{current}' -> '{target}'")
+                if self.open():
+                    notify(f"Mic switched to '{target}'")
+
+    def ensure(self) -> bool:
+        """Make sure a stream is open; retry if we have none. Called from main loop."""
+        if self.stream is not None:
+            return True
+        return self.open()
 
 
 def clean_text(text: str) -> str:
@@ -171,9 +276,12 @@ def handle_routing(stream_iterator) -> None:
         force_reset()
 
 
-def handle_dictation(stream_iterator, no_partial: bool) -> None:
+def handle_dictation(stream_iterator, no_partial: bool | None = None) -> None:
     """Continuous voice-to-text dictation."""
     global current_state, committed
+
+    if no_partial is None:
+        no_partial = not config.transcription.live_partial
 
     print("[State] DICTATING")
 
@@ -252,74 +360,162 @@ def handle_agent_loop(stream_iterator) -> None:
         force_reset()
 
 
+def _build_hotkeys() -> GlobalHotKeys:
+    hk = config.hotkeys
+    return GlobalHotKeys({
+        hk.dictate_alt: toggle_dictation,
+        hk.dictate: toggle_dictation,
+        hk.agent: toggle_agent,
+        hk.toggle_ui: toggle_ui,
+        hk.toggle_log: toggle_log,
+        hk.hide_all: hide_all,
+    })
+
+
+def apply_config(new_cfg) -> None:
+    """Live-apply a (possibly changed) config. Called by the config watcher."""
+    global config, hotkey_listener
+    old_model = config.transcription.model
+    old_device = config.audio.preferred_device
+    old_hk = (
+        config.hotkeys.dictate, config.hotkeys.dictate_alt, config.hotkeys.agent,
+        config.hotkeys.toggle_ui, config.hotkeys.toggle_log, config.hotkeys.hide_all,
+    )
+    config = new_cfg
+
+    # Wake word settings (live)
+    wake_processor.threshold = config.wake_word.threshold
+
+    # UI settings (live)
+    monitor.apply_settings(config.ui)
+
+    # Hotkeys changed -> recreate listener
+    new_hk = (
+        config.hotkeys.dictate, config.hotkeys.dictate_alt, config.hotkeys.agent,
+        config.hotkeys.toggle_ui, config.hotkeys.toggle_log, config.hotkeys.hide_all,
+    )
+    if new_hk != old_hk:
+        try:
+            hotkey_listener.stop()
+        except Exception:
+            pass
+        hotkey_listener = _build_hotkeys()
+        hotkey_listener.start()
+        print("[Config] Hotkeys reloaded")
+
+    # Whisper model is restart-only
+    if config.transcription.model != old_model:
+        monitor.update_text(f"Model changed to {config.transcription.model} - restart to apply")
+
+    # Mic preference changed -> let the device manager pick it up
+    old_audio = (old_device, config.audio.fallback_enabled, config.audio.auto_switch_back)
+    new_audio = (
+        config.audio.preferred_device,
+        config.audio.fallback_enabled,
+        config.audio.auto_switch_back,
+    )
+    if new_audio != old_audio and audio_manager is not None:
+        audio_manager.manager.update_settings(*new_audio)
+        # Preferred mic changed: re-resolve now if idle, else at next safe point
+        if config.audio.preferred_device != old_device and current_state == State.IDLE:
+            audio_manager._pending_switch = config.audio.preferred_device or ""
+        print(f"[Config] Audio settings updated (preferred: '{config.audio.preferred_device}')")
+
+
 def main() -> None:
-    global current_state, exit_flag
+    global current_state, exit_flag, hotkey_listener, audio_manager
 
     parser = argparse.ArgumentParser(description="Dictator - Voice Assistant for Linux")
-    parser.add_argument("--device", type=str, default=None, help="Mic device name or index")
-    parser.add_argument("--model", type=str, default="base.en", help="Whisper model size")
-    parser.add_argument("--no-partial", action="store_true", help="Disable live partial typing")
+    parser.add_argument("--device", type=str, default=None, help="Mic device name or index (overrides config)")
+    parser.add_argument("--model", type=str, default=None, help="Whisper model size (overrides config)")
+    parser.add_argument("--no-partial", action="store_true", help="Disable live partial typing (overrides config)")
     args = parser.parse_args()
 
-    print("--- Dictator: Voice Assistant ---")
-    load_model(args.model)
+    # CLI overrides on top of config file
+    if args.device is not None:
+        config.audio.preferred_device = args.device
+    if args.model is not None:
+        config.transcription.model = args.model
+    if args.no_partial:
+        config.transcription.live_partial = False
 
-    hotkeys = GlobalHotKeys({
-        "<ctrl>+<space>": toggle_dictation,
-        "<f9>": toggle_dictation,
-        "<f10>": toggle_agent,
-        "<shift>+<alt>+<space>": toggle_ui,
-        "<ctrl>+<alt>+<enter>": toggle_log,
-        "<ctrl>+<shift>+<enter>": hide_all,
-    })
-    hotkeys.start()
+    print("--- Dictator: Voice Assistant ---")
+    print(f"[Config] Loaded from {cfg_mod.CONFIG_PATH}")
+    load_model(config.transcription.model)
+
+    hotkey_listener = _build_hotkeys()
+    hotkey_listener.start()
 
     monitor.start()
+    monitor.apply_settings(config.ui)
     monitor.update_text("Dictator Ready (F9: Dictate, F10: Agent)")
     monitor.update_status("idle")
 
     wake_processor = WakeWordListener()
+    wake_processor.threshold = config.wake_word.threshold
+
+    # Live config reload
+    cfg_mod.watcher.on_change(apply_config)
+    cfg_mod.watcher.start()
 
     print("[Init] Starting audio stream...")
+    audio = AudioManager()
+    audio_manager = audio
+    audio.manager.start()
     try:
-        with start_stream(device_index=args.device):
-            print("[Init] Stream active. Waiting for 'Hey Jarvis'...")
-            stream_iterator = fetch_audio()
+        if not audio.open():
+            print("[Init] No mic yet - will keep retrying")
+        print("[Init] Stream active. Waiting for 'Hey Jarvis'...")
+        while not exit_flag:
+            try:
+                audio.pump()
+                audio.ensure()
 
-            while not exit_flag:
-                try:
-                    if current_state == State.IDLE:
-                        chunk = next(stream_iterator)
-                        word = wake_processor.process_chunk(chunk)
+                if audio.stream_iterator is None:
+                    time.sleep(1.0)
+                    continue
 
-                        if word:
-                            print(f"\n[Wake] Detected: {word}")
-                            monitor.update_text("Dictating...")
-                            monitor.update_status("listening")
-                            play_sound("wake")
-                            current_state = State.DICTATING
-                            force_reset()
+                if current_state == State.IDLE:
+                    chunk = next(audio.stream_iterator)
+                    if not config.wake_word.enabled:
+                        continue
+                    word = wake_processor.process_chunk(chunk)
 
-                    elif current_state == State.ROUTING:
-                        handle_routing(stream_iterator)
+                    if word:
+                        print(f"\n[Wake] Detected: {word}")
+                        monitor.update_text("Dictating...")
+                        monitor.update_status("listening")
+                        play_sound("wake")
+                        current_state = State.DICTATING
+                        force_reset()
 
-                    elif current_state == State.DICTATING:
-                        handle_dictation(stream_iterator, args.no_partial)
+                elif current_state == State.ROUTING:
+                    handle_routing(audio.stream_iterator)
 
-                    elif current_state == State.AGENT_LOOP:
-                        handle_agent_loop(stream_iterator)
+                elif current_state == State.DICTATING:
+                    handle_dictation(audio.stream_iterator)
 
-                except StopIteration:
-                    print("[Error] Audio stream ended unexpectedly.")
-                    break
+                elif current_state == State.AGENT_LOOP:
+                    handle_agent_loop(audio.stream_iterator)
+
+            except StopIteration:
+                print("[Error] Audio stream ended unexpectedly.")
+                audio.close()
+                time.sleep(1.0)
 
     except KeyboardInterrupt:
         print("\nExiting...")
+        audio.close()
+        audio.manager.stop()
+        cfg_mod.watcher.stop()
         sys.exit(0)
     except Exception as e:
         print(f"[Fatal] {e}")
         import traceback
         traceback.print_exc()
+        audio.close()
+        audio.manager.stop()
+        cfg_mod.watcher.stop()
         sys.exit(1)
 
 

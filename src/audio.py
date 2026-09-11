@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import queue
+import threading
 
 import numpy as np
 import sounddevice as sd
@@ -11,6 +12,32 @@ BLOCK_DURATION = 0.2
 
 audio_queue: queue.Queue[np.ndarray] = queue.Queue()
 current_native_rate: int = 16000
+
+# --- Audio level tap (UI visualizer; does NOT consume audio_queue) ---
+_level_lock = threading.Lock()
+audio_level: float = 0.0  # 0.0..1.0 smoothed level, written by the PortAudio callback
+
+_LEVEL_GAIN = 8.0       # maps typical speech RMS (~0.001-0.15) into 0..1
+_LEVEL_RELEASE = 0.72   # per-block decay (blocks are ~0.2s)
+
+
+def _update_level(chunk: np.ndarray) -> None:
+    global audio_level
+    rms = float(np.sqrt(np.mean(np.square(chunk, dtype=np.float32))))
+    lvl = min(1.0, rms * _LEVEL_GAIN)
+    with _level_lock:
+        audio_level = lvl if lvl > audio_level else audio_level * _LEVEL_RELEASE
+
+
+def get_audio_level() -> float:
+    with _level_lock:
+        return audio_level
+
+
+def reset_audio_level() -> None:
+    global audio_level
+    with _level_lock:
+        audio_level = 0.0
 
 
 def _resolve_device(device_index: str | int | None) -> int | None:
@@ -58,12 +85,14 @@ def start_stream(device_index: str | int | None = None) -> sd.InputStream:
     def audio_callback(indata: np.ndarray, frames: int, time_info, status) -> None:
         if status:
             print(f"[Audio] {status}")
+        _update_level(indata)  # visualizer tap: read-only, does not consume
         audio_queue.put(indata.copy())
 
     print(f"[Audio] Opening stream: device={resolved}, rate={native_rate}Hz")
 
     with audio_queue.mutex:
         audio_queue.queue.clear()
+    reset_audio_level()
 
     return sd.InputStream(
         device=resolved,
@@ -75,20 +104,27 @@ def start_stream(device_index: str | int | None = None) -> sd.InputStream:
     )
 
 
+def resample_chunk(raw_chunk: np.ndarray) -> np.ndarray:
+    """Resample a native-rate chunk to 16kHz float32 if needed."""
+    if current_native_rate != TARGET_RATE:
+        num_samples = int(len(raw_chunk) * TARGET_RATE / current_native_rate)
+        return signal.resample(raw_chunk, num_samples).astype(np.float32)
+    return raw_chunk
+
+
 def fetch_audio():
     """Generator yielding resampled 16kHz float32 chunks from the queue."""
     while True:
         raw_chunk = audio_queue.get()
-
-        if current_native_rate != TARGET_RATE:
-            num_samples = int(len(raw_chunk) * TARGET_RATE / current_native_rate)
-            yield signal.resample(raw_chunk, num_samples).astype(np.float32)
-        else:
-            yield raw_chunk
+        yield resample_chunk(raw_chunk)
 
 
 def play_sound(style: str = "wake") -> None:
-    """Play synthetic feedback sounds (wake/success/exit)."""
+    """Play synthetic feedback sounds (wake/success/exit). Honors sounds.enabled config."""
+    from . import config as cfg_mod
+    if not cfg_mod.load().sounds.enabled:
+        return
+
     fs = 44100
 
     if style == "wake":

@@ -8,3 +8,5 @@ pulsectl>=23.5.0
 psutil>=5.9.0
 scikit-learn>=1.0
 requests>=2.0
+PySide6>=6.8
+tomli-w>=1.0

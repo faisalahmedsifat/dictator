@@ -1,0 +1,196 @@
+"""Main overlay panel: bottom-center transcript with visualizer."""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, QVariantAnimation, QEasingCurve, QRectF
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QBrush, QPen
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+
+from . import theme
+from .widgets import StatusPill, ThinkingDots, VisualizerBar
+
+DEFAULT_HEIGHT = 80
+MAX_HEIGHT = 400
+PANEL_WIDTH = 900
+BOTTOM_MARGIN = 100
+
+
+class MainOverlayPanel(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Dictator Overlay")
+        self.setWindowFlags(
+            Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+        )
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+
+        self._ui_enabled = True  # animations/visualizer toggle (from config)
+
+        self._bg = QColor(*theme.BG_RGB, theme.BG_ALPHA)
+
+        # --- widgets ---
+        self.pill = StatusPill()
+        self.label = QLabel()
+        self.label.setWordWrap(True)
+        self.label.setTextFormat(Qt.PlainText)
+        self.label.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px;")
+        self.label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+
+        self.dots = ThinkingDots()
+        self.visualizer = VisualizerBar()
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 12, 18, 14)
+        layout.setSpacing(6)
+        layout.addWidget(self.pill, 0, Qt.AlignLeft)
+        layout.addWidget(self.label, 1)
+        layout.addWidget(self.dots, 0, Qt.AlignLeft)
+        layout.addWidget(self.visualizer)
+
+        # --- geometry (bottom-center) ---
+        screen = self.screen().availableGeometry() if self.screen() else None
+        self._screen_h = screen.height() if screen else 1080
+        self._x = ((screen.width() - PANEL_WIDTH) // 2) if screen else 0
+        self._height = DEFAULT_HEIGHT
+        self._apply_height(DEFAULT_HEIGHT)
+
+        # --- animations ---
+        self._height_anim = QVariantAnimation(self)
+        self._height_anim.setDuration(theme.DUR_HEIGHT)
+        self._height_anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._height_anim.valueChanged.connect(self._on_height_anim)
+
+        self._slide_anim = QVariantAnimation(self)
+        self._slide_anim.setDuration(theme.DUR_SLIDE)
+        self._slide_anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._slide_anim.valueChanged.connect(self._on_slide)
+        self._slide_offset = 0
+
+        self._opacity_anim = QVariantAnimation(self)
+        self._opacity_anim.setDuration(theme.DUR_FADE)
+        self._opacity_anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._opacity_anim.valueChanged.connect(self.setWindowOpacity)
+        self._opacity_anim.finished.connect(self._on_fade_finished)
+
+        self._target_height = DEFAULT_HEIGHT
+        self.show()
+
+    def _on_slide(self, off):
+        self._slide_offset = int(off)
+        y = self._screen_h - self._height - BOTTOM_MARGIN + self._slide_offset
+        self.move(self._x, y)
+
+    # --- painting ---
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(0, 0, self.width(), self.height()), theme.RADIUS, theme.RADIUS)
+        p.fillPath(path, QBrush(self._bg))
+        p.setPen(QPen(QColor(*theme.BORDER_RGBA), 1))
+        p.drawPath(path)
+
+    # --- geometry ---
+
+    def _apply_height(self, height: int):
+        self._height = height
+        y = self._screen_h - height - BOTTOM_MARGIN
+        self.setGeometry(self._x, y, PANEL_WIDTH, height)
+
+    def _on_height_anim(self, h):
+        self._apply_height(int(h))
+
+    def resizeEvent(self, event):
+        self.label.setFixedWidth(PANEL_WIDTH - 36)
+
+    def set_text(self, text: str, color: str):
+        self.label.setStyleSheet(f"color: {color}; font-size: 15px;")
+        self.label.setText(text)
+        self._animate_height_to_fit()
+
+    def _animate_height_to_fit(self):
+        # Compute needed height from wrapped text
+        self.label.setFixedWidth(PANEL_WIDTH - 36)
+        text_h = self.label.heightForWidth(PANEL_WIDTH - 36)
+        if text_h <= 0:
+            text_h = self.label.sizeHint().height()
+        extras = self.pill.height() + self.dots.height() + (
+            self.visualizer.height() if self.visualizer.isVisible() else 0
+        ) + 12 + 12 + 14 + 6 * 2
+        needed = max(DEFAULT_HEIGHT, min(text_h + extras, MAX_HEIGHT))
+
+        if abs(needed - self._target_height) < 4:
+            return
+        self._target_height = needed
+        if self._ui_enabled:
+            self._height_anim.stop()
+            self._height_anim.setStartValue(float(self._height))
+            self._height_anim.setEndValue(float(needed))
+            self._height_anim.start()
+        else:
+            self._apply_height(needed)
+
+    # --- status ---
+
+    def set_status(self, status: str):
+        color_hex, _ = theme.STATUS.get(status, theme.STATUS["idle"])
+        self.pill.set_status(status)
+        self.visualizer.set_status_color(color_hex)
+
+        # Visualizer active while potentially listening
+        show_viz = self._ui_enabled and status in ("listening", "agent", "processing")
+        self.visualizer.setVisible(show_viz)
+
+        # Thinking dots replace transcript while processing
+        self.dots.setVisible(status == "processing")
+
+        self._animate_height_to_fit()
+
+    def apply_settings(self, ui_cfg):
+        self._ui_enabled = ui_cfg.animations
+        self.setWindowOpacity(ui_cfg.overlay_opacity)
+        if not ui_cfg.visualizer:
+            self.visualizer.hide()
+        elif self.pill._label in ("Listening", "Agent", "Thinking"):
+            self.visualizer.show()
+        self._bg.setAlpha(int(theme.BG_ALPHA * min(1.0, ui_cfg.overlay_opacity / 0.85)))
+
+    # --- show/hide with fade + slide ---
+
+    def _do_fade(self, show: bool):
+        self._opacity_anim.stop()
+        self._slide_anim.stop()
+        if show:
+            self.show()
+            self._slide_anim.setStartValue(40.0)
+            self._slide_anim.setEndValue(0.0)
+            self._slide_anim.start()
+            self._opacity_anim.setStartValue(0.0)
+            self._opacity_anim.setEndValue(1.0)
+            self._opacity_anim.start()
+        else:
+            self._slide_anim.setStartValue(float(self._slide_offset))
+            self._slide_anim.setEndValue(40.0)
+            self._slide_anim.start()
+            self._opacity_anim.setStartValue(self.windowOpacity())
+            self._opacity_anim.setEndValue(0.0)
+            self._opacity_anim.start()
+
+    def _on_fade_finished(self):
+        if self.windowOpacity() == 0.0:
+            self.hide()
+            self.setWindowOpacity(1.0)
+
+    def toggle(self):
+        self._do_fade(not self.isVisible() or self.windowOpacity() < 0.5)
+
+    def hide_animated(self):
+        if self.isVisible():
+            self._do_fade(False)
+
+    def hide(self):
+        super().hide()
+
+    def show(self):
+        super().show()
