@@ -4,13 +4,12 @@ from __future__ import annotations
 import math
 import random
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import (
     QBrush,
     QColor,
     QLinearGradient,
     QPainter,
-    QPainterPath,
     QRadialGradient,
 )
 from PySide6.QtWidgets import QWidget
@@ -51,7 +50,7 @@ class StatusPill(QWidget):
         self._anim.setCurrentTime(0)
         # Resize to fit label
         fm = self.fontMetrics()
-        self.setMinimumWidth(20 + fm.horizontalAdvance(self._label) + 24)
+        self.setMinimumWidth(14 + fm.horizontalAdvance(self._label) + 8)
         self.update()
 
     def paintEvent(self, event):
@@ -61,23 +60,15 @@ class StatusPill(QWidget):
         w, h = self.width(), self.height()
         pulse = 0.5 + 0.5 * math.sin(self._phase * 2 * math.pi)
 
-        # Pill background
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(0, 0, w, h), h / 2, h / 2)
-        p.setPen(Qt.NoPen)
-        bg = QColor(self._color)
-        bg.setAlpha(46)
-        p.setBrush(QBrush(bg))
-        p.drawPath(path)
-
-        # Dot + halo
+        # No pill backdrop: floating dot + label to match the overlay style
         dot_r = 3.5 + 1.5 * pulse
-        cx, cy = 14.0, h / 2
+        cx, cy = 7.0, h / 2
         halo = QRadialGradient(QPointF(cx, cy), 10)
         halo_color = QColor(self._color)
         halo_color.setAlpha(int(60 * (0.5 + 0.5 * pulse)))
         halo.setColorAt(0, halo_color)
         halo.setColorAt(1, QColor(self._color.red(), self._color.green(), self._color.blue(), 0))
+        p.setPen(Qt.NoPen)
         p.setBrush(QBrush(halo))
         p.drawEllipse(QPointF(cx, cy), 10, 10)
         p.setBrush(QBrush(self._color))
@@ -89,7 +80,7 @@ class StatusPill(QWidget):
         font.setPointSizeF(8.5)
         font.setBold(True)
         p.setFont(font)
-        p.drawText(QPointF(cx + 10, cy + p.fontMetrics().height() / 2 - 3), self._label)
+        p.drawText(QPointF(cx + 7, cy + p.fontMetrics().height() / 2 - 3), self._label)
 
 
 class ThinkingDots(QWidget):

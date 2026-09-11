@@ -1,17 +1,21 @@
-"""Main overlay panel: bottom-center transcript with visualizer."""
+"""Main overlay panel: floating transparent transcript with visualizer."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QVariantAnimation, QEasingCurve, QRectF
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QBrush, QPen
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, QVariantAnimation, QEasingCurve
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QGraphicsDropShadowEffect, QLabel, QVBoxLayout, QWidget
 
 from . import theme
 from .widgets import StatusPill, ThinkingDots, VisualizerBar
 
-DEFAULT_HEIGHT = 80
-MAX_HEIGHT = 400
-PANEL_WIDTH = 900
-BOTTOM_MARGIN = 100
+DEFAULT_HEIGHT = 40
+MAX_HEIGHT = 220
+PANEL_WIDTH = 520
+BOTTOM_MARGIN = 70
+# Layout margins: (left, top, right, bottom) — tiny, since there is no backdrop
+MARGIN_H = 6
+MARGIN_V = 2
+SPACING = 2
 
 
 class MainOverlayPanel(QWidget):
@@ -28,24 +32,33 @@ class MainOverlayPanel(QWidget):
         self._viz_enabled = True  # visualizer toggle (from config)
         self._status = "idle"
 
-        self._bg = QColor(*theme.BG_RGB, theme.BG_ALPHA)
-
         # --- widgets ---
         self.pill = StatusPill()
+        self.pill.setFixedHeight(18)
         self.label = QLabel()
         self.label.setWordWrap(True)
         self.label.setTextFormat(Qt.PlainText)
-        self.label.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px;")
+        self.label.setStyleSheet(f"color: {theme.TEXT}; font-size: 13px;")
         self.label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        self.label.setFixedHeight(16)  # one line; grows via heightForWidth below
+
+        # Drop shadows keep floating text legible over any desktop content
+        for w in (self.label, self.pill):
+            shadow = QGraphicsDropShadowEffect(w)
+            shadow.setBlurRadius(8)
+            shadow.setOffset(0, 1)
+            shadow.setColor(QColor(0, 0, 0, 220))
+            w.setGraphicsEffect(shadow)
 
         self.dots = ThinkingDots()
         self.dots.hide()
         self.visualizer = VisualizerBar()
+        self.visualizer.setFixedHeight(22)
         self.visualizer.hide()  # visibility is purely status-driven
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 12, 18, 14)
-        layout.setSpacing(6)
+        layout.setContentsMargins(MARGIN_H, MARGIN_V, MARGIN_H, MARGIN_V)
+        layout.setSpacing(SPACING)
         layout.addWidget(self.pill, 0, Qt.AlignLeft)
         layout.addWidget(self.label, 1)
         layout.addWidget(self.dots, 0, Qt.AlignLeft)
@@ -87,13 +100,8 @@ class MainOverlayPanel(QWidget):
     # --- painting ---
 
     def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(0, 0, self.width(), self.height()), theme.RADIUS, theme.RADIUS)
-        p.fillPath(path, QBrush(self._bg))
-        p.setPen(QPen(QColor(*theme.BORDER_RGBA), 1))
-        p.drawPath(path)
+        # Fully transparent: text, pill and visualizer float on the desktop
+        pass
 
     # --- geometry ---
 
@@ -106,22 +114,36 @@ class MainOverlayPanel(QWidget):
         self._apply_height(int(h))
 
     def resizeEvent(self, event):
-        self.label.setFixedWidth(PANEL_WIDTH - 36)
+        self.label.setFixedWidth(PANEL_WIDTH - MARGIN_H * 2)
 
     def set_text(self, text: str, color: str):
-        self.label.setStyleSheet(f"color: {color}; font-size: 15px;")
+        self.label.setStyleSheet(f"color: {color}; font-size: 13px;")
         self.label.setText(text)
+        # Compute wrapped height from font metrics (setFixedHeight would
+        # break heightForWidth by pinning the widget's reported height)
+        from PySide6.QtGui import QFontMetrics
+        fm = QFontMetrics(self.label.font())
+        line_h = fm.height()
+        if not text:
+            lines = 1
+        else:
+            lines = 0
+            for paragraph in text.split("\n"):
+                lines += max(1, (fm.horizontalAdvance(paragraph) // (PANEL_WIDTH - MARGIN_H * 2)) + 1)
+        self._text_height = max(16, lines * line_h)
+        self.label.setMinimumHeight(self._text_height)
+        self.label.setMaximumHeight(self._text_height)
         self._animate_height_to_fit()
 
     def _animate_height_to_fit(self):
-        # Compute needed height from wrapped text
-        self.label.setFixedWidth(PANEL_WIDTH - 36)
-        text_h = self.label.heightForWidth(PANEL_WIDTH - 36)
-        if text_h <= 0:
-            text_h = self.label.sizeHint().height()
-        extras = self.pill.height() + self.dots.height() + (
-            self.visualizer.height() if self.visualizer.isVisible() else 0
-        ) + 12 + 12 + 14 + 6 * 2
+        text_h = getattr(self, "_text_height", 16)
+        extras = (
+            self.pill.height()
+            + self.dots.height()
+            + (self.visualizer.height() if self.visualizer.isVisible() else 0)
+            + MARGIN_V * 2
+            + SPACING * 2
+        )
         needed = max(DEFAULT_HEIGHT, min(text_h + extras, MAX_HEIGHT))
 
         if abs(needed - self._target_height) < 4:
@@ -159,7 +181,6 @@ class MainOverlayPanel(QWidget):
         self._ui_enabled = ui_cfg.animations
         self._viz_enabled = ui_cfg.visualizer
         self.setWindowOpacity(ui_cfg.overlay_opacity)
-        self._bg.setAlpha(int(theme.BG_ALPHA * min(1.0, ui_cfg.overlay_opacity / 0.85)))
         # Re-apply current status so visualizer visibility follows the new config
         self.set_status(self._status)
 
