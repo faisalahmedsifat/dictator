@@ -7,6 +7,7 @@ import queue
 import re
 import subprocess
 import sys
+import threading
 import time
 from enum import IntEnum
 
@@ -162,14 +163,19 @@ def toggle_dictation() -> None:
     if current_state == State.DICTATING:
         print("[Hotkey] Stopping dictation")
         current_state = State.IDLE
+        monitor.update_status("idle")
+        monitor.update_text("Dictation Stopped")
         notify("Dictation Stopped")
         play_sound("exit")
         force_reset()
     else:
         print("[Hotkey] Starting dictation")
         current_state = State.DICTATING
+        monitor.update_status("listening")
+        monitor.update_text("Dictating...")
         notify("Dictation Started")
         play_sound("success")
+        force_reset()
 
 
 def toggle_agent() -> None:
@@ -206,7 +212,7 @@ def hide_all() -> None:
 
 def handle_routing(stream_iterator) -> None:
     """Listen for a few seconds and classify intent."""
-    global current_state, committed
+    global current_state, committed, agent_busy
 
     print(f"[Routing] Listening for {ROUTING_DURATION}s...")
     start_t = time.time()
@@ -262,12 +268,14 @@ def handle_routing(stream_iterator) -> None:
         play_sound("success")
         monitor.update_status("processing")
 
-        response = process_command(cmd)
-        print(f"[Agent] Response: {response}")
-        monitor.show_agent_response(response)
+        # Dispatch in background so the state machine stays responsive;
+        # result is picked up by _pump_agent_results in the main loop.
+        agent_busy = True
+        threading.Thread(
+            target=_run_agent_task, args=(cmd,), daemon=True, name="agent-task"
+        ).start()
 
         current_state = State.IDLE
-        monitor.update_status("idle")
         force_reset()
     else:
         print("[Routing] Intent: none (silence)")
@@ -316,6 +324,43 @@ def handle_dictation(stream_iterator, no_partial: bool | None = None) -> None:
     committed = ""
 
 
+# --- Agent task execution (background, so hotkeys/state stay responsive) ---
+
+agent_result_queue: queue.Queue = queue.Queue()
+agent_busy = False
+
+
+def _run_agent_task(cmd: str) -> None:
+    """Worker: execute an agent command, deliver result via queue."""
+    try:
+        response = process_command(cmd)
+        agent_result_queue.put((cmd, str(response), None))
+    except Exception as e:
+        agent_result_queue.put((cmd, None, str(e)))
+
+
+def _pump_agent_results() -> None:
+    """Main loop: drain finished agent tasks and show their responses."""
+    global agent_busy
+    while True:
+        try:
+            cmd, response, error = agent_result_queue.get_nowait()
+        except queue.Empty:
+            return
+        agent_busy = False
+        if error is not None:
+            print(f"[Agent] Task error: {error}")
+            response = f"Error: {error}"
+        print(f"[Agent] Response: {response}")
+        monitor.show_agent_response(response)
+        play_sound("success")
+        if current_state == State.AGENT_LOOP:
+            monitor.update_status("agent")
+        elif current_state == State.IDLE:
+            monitor.update_status("idle")
+        force_reset()
+
+
 def handle_agent_loop(stream_iterator) -> None:
     """Continuous agent command loop."""
     global current_state
@@ -325,6 +370,9 @@ def handle_agent_loop(stream_iterator) -> None:
     for result in transcribe_loop(stream=stream_iterator):
         if current_state != State.AGENT_LOOP:
             break
+
+        # Show finished background tasks promptly
+        _pump_agent_results()
 
         text, is_final = result
         if text:
@@ -340,7 +388,6 @@ def handle_agent_loop(stream_iterator) -> None:
             continue
 
         print(f"[Agent Loop] Command: '{cmd}'")
-        monitor.update_log_user(cmd)
 
         if cmd in EXIT_COMMANDS:
             print("[Agent Loop] Exiting")
@@ -352,12 +399,22 @@ def handle_agent_loop(stream_iterator) -> None:
             force_reset()
             break
 
+        # One command at a time: ignore new commands while a task runs
+        # (audio keeps flowing, exit commands still work)
+        if agent_busy:
+            print("[Agent Loop] Busy - command ignored")
+            force_reset()
+            continue
+
+        monitor.update_log_user(cmd)
+        # Dispatch to worker thread: main loop keeps consuming audio and
+        # hotkeys stay responsive while the command (possibly a long Claude
+        # task) executes.
+        agent_busy = True
         monitor.update_status("processing")
-        response = process_command(cmd)
-        print(f"[Agent Loop] Response: {response}")
-        monitor.show_agent_response(str(response))
-        play_sound("success")
-        monitor.update_status("agent")
+        threading.Thread(
+            target=_run_agent_task, args=(cmd,), daemon=True, name="agent-task"
+        ).start()
         force_reset()
 
 
@@ -471,6 +528,7 @@ def main() -> None:
             try:
                 audio.pump()
                 audio.ensure()
+                _pump_agent_results()
 
                 if audio.stream_iterator is None:
                     time.sleep(1.0)

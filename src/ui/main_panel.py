@@ -24,7 +24,9 @@ class MainOverlayPanel(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
 
-        self._ui_enabled = True  # animations/visualizer toggle (from config)
+        self._ui_enabled = True  # animations toggle (from config)
+        self._viz_enabled = True  # visualizer toggle (from config)
+        self._status = "idle"
 
         self._bg = QColor(*theme.BG_RGB, theme.BG_ALPHA)
 
@@ -37,7 +39,9 @@ class MainOverlayPanel(QWidget):
         self.label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
 
         self.dots = ThinkingDots()
+        self.dots.hide()
         self.visualizer = VisualizerBar()
+        self.visualizer.hide()  # visibility is purely status-driven
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 12, 18, 14)
@@ -134,12 +138,16 @@ class MainOverlayPanel(QWidget):
     # --- status ---
 
     def set_status(self, status: str):
+        self._status = status
         color_hex, _ = theme.STATUS.get(status, theme.STATUS["idle"])
         self.pill.set_status(status)
         self.visualizer.set_status_color(color_hex)
 
-        # Visualizer active while potentially listening
-        show_viz = self._ui_enabled and status in ("listening", "agent", "processing")
+        # Visualizer only while actively listening/processing; config can disable it
+        show_viz = (
+            self._viz_enabled
+            and status in ("listening", "agent", "processing")
+        )
         self.visualizer.setVisible(show_viz)
 
         # Thinking dots replace transcript while processing
@@ -149,12 +157,11 @@ class MainOverlayPanel(QWidget):
 
     def apply_settings(self, ui_cfg):
         self._ui_enabled = ui_cfg.animations
+        self._viz_enabled = ui_cfg.visualizer
         self.setWindowOpacity(ui_cfg.overlay_opacity)
-        if not ui_cfg.visualizer:
-            self.visualizer.hide()
-        elif self.pill._label in ("Listening", "Agent", "Thinking"):
-            self.visualizer.show()
         self._bg.setAlpha(int(theme.BG_ALPHA * min(1.0, ui_cfg.overlay_opacity / 0.85)))
+        # Re-apply current status so visualizer visibility follows the new config
+        self.set_status(self._status)
 
     # --- show/hide with fade + slide ---
 
