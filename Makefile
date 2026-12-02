@@ -1,59 +1,59 @@
 SHELL := /bin/bash
 VENV := .venv
 PYTHON := $(VENV)/bin/python
-PIP := $(VENV)/bin/pip
+DICTATOR := $(VENV)/bin/dictator
 
-.PHONY: install run config stop status logs clean docker-build docker-run help
+.PHONY: install run config stop status logs devices models doctor service-install package clean uninstall docker-build docker-run help
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
-		awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-15s\033[0m %s\n", $$1, $$2}'
+		awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
-install: ## Full installation (venv + models + systemd)
+install: ## Full installation (uv + venv + default model + native auto-start)
 	@chmod +x install.sh dictator.sh
 	@./install.sh
 
-venv: ## Create venv and install dependencies only
-	@python3 -m venv $(VENV)
-	@$(PIP) install --upgrade pip -q
-	@$(PIP) install -r requirements.txt
-	@$(PIP) install openwakeword --no-deps
-	@$(PYTHON) -c "import openwakeword; openwakeword.utils.download_models()"
-	@echo "Virtual environment ready."
+package: ## Build standalone native bundle via PyInstaller
+	@uv pip install --python $(PYTHON) -e ".[packaging]"
+	@$(VENV)/bin/pyinstaller --clean --noconfirm packaging/dictator.spec
+	@echo "Built native bundle in dist/Dictator"
 
-run: ## Run manually (stops service first)
+run: ## Run manually in foreground (stops background service first)
 	@systemctl --user stop dictator 2>/dev/null || true
-	@$(PYTHON) -u dictate.py
+	@$(DICTATOR) run
 
-run-device: ## Run with device selection (usage: make run-device DEVICE="name")
-	@systemctl --user stop dictator 2>/dev/null || true
-	@$(PYTHON) -u dictate.py --device "$(DEVICE)"
+config: ## Open the Settings & Audio Device Manager UI
+	@$(VENV)/bin/dictator-config
 
-config: ## Open the settings app
-	@$(PYTHON) -m src.settings_app
+devices: ## List detected physical microphones
+	@$(DICTATOR) devices
+
+models: ## List available & cached speech models
+	@$(DICTATOR) models
+
+doctor: ## Run system diagnostics (display, mics, models, service)
+	@$(DICTATOR) doctor
+
+service-install: ## Install or repair systemd user service & desktop entry
+	@$(DICTATOR) service install
 
 stop: ## Stop the systemd service
-	@systemctl --user stop dictator
+	@$(DICTATOR) service stop
 
 status: ## Show service status
-	@systemctl --user status dictator
+	@systemctl --user status dictator --no-pager
 
-logs: ## Follow service logs
+logs: ## Follow live service logs
 	@journalctl --user -u dictator -f
 
-devices: ## List available audio input devices
-	@$(PYTHON) src/list_devices.py
-
-clean: ## Remove venv and cached files
-	@rm -rf $(VENV) __pycache__ src/__pycache__
+clean: ## Remove venv and Python caches
+	@rm -rf $(VENV) __pycache__ src/dictator/__pycache__ src/dictator/ui/__pycache__
 	@echo "Cleaned."
 
-uninstall: ## Stop, disable service, and clean
-	@systemctl --user stop dictator 2>/dev/null || true
-	@systemctl --user disable dictator 2>/dev/null || true
-	@rm -f ~/.config/systemd/user/dictator.service
-	@systemctl --user daemon-reload
-	@rm -rf $(VENV) __pycache__ src/__pycache__
+uninstall: ## Remove service, desktop entry, symlinks, and venv
+	@$(DICTATOR) service uninstall 2>/dev/null || true
+	@rm -f ~/.local/bin/dictator ~/.local/bin/dictator-config
+	@rm -rf $(VENV) __pycache__
 	@echo "Uninstalled."
 
 docker-build: ## Build Docker image

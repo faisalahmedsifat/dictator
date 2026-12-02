@@ -9,6 +9,7 @@ __pycache__/
 *.egg-info/
 dist/
 build/
+release/
 
 # Models (downloaded at install)
 src/models/

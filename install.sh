@@ -1,149 +1,102 @@
 #!/bin/bash
-set -e
+# Universal Dictator Installer for Linux & macOS (uv-powered)
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-echo "==================================="
-echo " Dictator Installer"
-echo "==================================="
+OS="$(uname -s)"
+VENV_DIR="$SCRIPT_DIR/.venv"
+MODEL="${DICTATOR_MODEL:-moonshine-small}"
 
-# --- Configuration ---
-VENV_DIR=".venv"
+echo "========================================="
+echo " Dictator v2.1 Installer ($OS)"
+echo "========================================="
 
-# --- 1. System Dependencies ---
+# --- 1. OS Dependencies ---
 echo ""
-echo "[1/4] Checking system dependencies..."
-
-MISSING=""
-for cmd in ffmpeg xdotool claude; do
-    if ! command -v "$cmd" &>/dev/null; then
-        MISSING+=" $cmd"
+echo "[1/5] Checking system dependencies..."
+if [ "$OS" = "Linux" ]; then
+    MISSING=()
+    for cmd in xdotool xclip; do
+        if ! command -v "$cmd" &>/dev/null; then
+            MISSING+=("$cmd")
+        fi
+    done
+    if [ ${#MISSING[@]} -gt 0 ]; then
+        echo "  Missing required X11 tools: ${MISSING[*]}"
+        if command -v apt &>/dev/null; then
+            echo "  Install with: sudo apt install xdotool xclip libportaudio2 libxcb-cursor0 libxcb-xinerama0 libxkbcommon-x11-0"
+        elif command -v dnf &>/dev/null; then
+            echo "  Install with: sudo dnf install xdotool xclip portaudio"
+        elif command -v pacman &>/dev/null; then
+            echo "  Install with: sudo pacman -S xdotool xclip portaudio"
+        fi
+        if [ -t 0 ]; then
+            read -rp "  Press Enter to continue or Ctrl+C to abort..."
+        fi
+    else
+        echo "  xdotool & xclip: OK"
     fi
-done
-
-if [ -n "$MISSING" ]; then
-    echo "  Missing:$MISSING"
-    echo "  Install with: sudo apt install ffmpeg xdotool portaudio19-dev libportaudio2"
-    echo "  Claude CLI: https://docs.anthropic.com/en/docs/claude-cli"
-    read -p "  Press Enter to continue or Ctrl+C to abort..."
+elif [ "$OS" = "Darwin" ]; then
+    echo "  macOS detected."
+    if command -v brew &>/dev/null && ! brew list portaudio &>/dev/null 2>&1; then
+        echo "  Tip: if PortAudio isn't found, run: brew install portaudio"
+    fi
+    echo "  Note: Grant Microphone & Accessibility permissions when macOS prompts."
 fi
 
-echo "  Qt overlay libraries (needed by PySide6):"
-echo "    sudo apt install libxcb-cursor0 libxcb-xinerama0 libxkbcommon-x11-0 libegl1 libgl1"
-
-# --- 2. Python Environment ---
+# --- 2. Ensure uv is installed ---
 echo ""
-echo "[2/4] Setting up Python environment..."
+echo "[2/5] Checking uv..."
+if ! command -v uv &>/dev/null; then
+    echo "  Installing uv..."
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+    export PATH="$HOME/.local/bin:$PATH"
+fi
+echo "  Using: $(command -v uv) ($(uv --version))"
 
+# --- 3. Provision Python 3.12+ venv & install Dictator ---
+echo ""
+echo "[3/5] Installing Dictator into $VENV_DIR..."
 if [ ! -d "$VENV_DIR" ]; then
-    python3 -m venv "$VENV_DIR"
-    echo "  Created virtual environment."
+    uv venv --python 3.12 "$VENV_DIR"
 else
-    echo "  Using existing virtual environment."
+    echo "  Reusing existing virtual environment."
 fi
 
-"$VENV_DIR/bin/pip" install --upgrade pip -q
-"$VENV_DIR/bin/pip" install -r requirements.txt
-# openwakeword requires tflite-runtime which doesn't support Python 3.13+
-# We only use ONNX models, so install without deps (onnxruntime already installed above)
-"$VENV_DIR/bin/pip" install openwakeword --no-deps
-# Download openwakeword's bundled ONNX resource models (melspectrogram, embedding, etc.)
-"$VENV_DIR/bin/python" -c "import openwakeword; openwakeword.utils.download_models()"
+uv pip install --python "$VENV_DIR/bin/python" -e "$SCRIPT_DIR"
+uv pip install --python "$VENV_DIR/bin/python" openwakeword --no-deps || true
 
-# --- 3. Download Models ---
+mkdir -p "$HOME/.local/bin"
+ln -sf "$VENV_DIR/bin/dictator" "$HOME/.local/bin/dictator"
+ln -sf "$VENV_DIR/bin/dictator-config" "$HOME/.local/bin/dictator-config"
+echo "  Linked dictator & dictator-config -> ~/.local/bin/"
+
+# --- 4. Download default speech model ---
 echo ""
-echo "[3/4] Downloading models..."
-mkdir -p src/models
+echo "[4/5] Preparing speech model ($MODEL)..."
+"$VENV_DIR/bin/dictator" setup --model "$MODEL" --no-service
 
-WAKE_WORD_FILE="src/models/hey_jarvis_v0.1.onnx"
-if [ ! -f "$WAKE_WORD_FILE" ]; then
-    echo "  Extracting wake word model..."
-    "$VENV_DIR/bin/python" -c "
-import openwakeword, shutil, sys
-paths = openwakeword.get_pretrained_model_paths()
-m = next((p for p in paths if 'hey_jarvis' in p), None)
-if m:
-    shutil.copy(m, sys.argv[1])
-    print('  Done.')
-else:
-    print('  Warning: hey_jarvis model not found in openwakeword package.')
-" "$WAKE_WORD_FILE"
-else
-    echo "  Wake word model present."
-fi
-
-# Pre-download Whisper model
-echo "  Caching Whisper base.en model..."
-"$VENV_DIR/bin/python" -c "from faster_whisper import WhisperModel; WhisperModel('base.en', device='cpu', compute_type='int8')" 2>/dev/null
-
-# --- 4. Setup Service ---
+# --- 5. Install & start native background service ---
 echo ""
-echo "[4/4] Setting up systemd service..."
-
-# Microphone and all other settings are configured via the settings app
-# (dictator-config). The service reads ~/.config/dictator/config.toml.
-
-systemctl --user stop dictator 2>/dev/null || true
-systemctl --user disable dictator 2>/dev/null || true
-
-SERVICE_FILE="$HOME/.config/systemd/user/dictator.service"
-mkdir -p "$(dirname "$SERVICE_FILE")"
-
-X_DISPLAY="${DISPLAY:-:0}"
-X_AUTH="${XAUTHORITY:-$HOME/.Xauthority}"
-
-cat > "$SERVICE_FILE" <<EOF
-[Unit]
-Description=Dictator - Voice Assistant
-After=graphical-session.target sound.target
-
-[Service]
-Type=simple
-Environment=PYTHONUNBUFFERED=1
-Environment=DISPLAY=$X_DISPLAY
-Environment=XAUTHORITY=$X_AUTH
-Environment=PATH=$PATH
-Environment=QT_QPA_PLATFORM=xcb
-Environment=QT_LOGGING_RULES=*.warning=false
-WorkingDirectory=$SCRIPT_DIR
-ExecStart=$SCRIPT_DIR/dictator.sh
-Restart=always
-RestartSec=3
-
-[Install]
-WantedBy=default.target
-EOF
-
-systemctl --user daemon-reload
-systemctl --user enable dictator
-systemctl --user restart dictator
-
-# Desktop entry for the settings app
-DESKTOP_FILE="$HOME/.local/share/applications/dictator-config.desktop"
-mkdir -p "$(dirname "$DESKTOP_FILE")"
-cat > "$DESKTOP_FILE" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Dictator Settings
-Comment=Configure the Dictator voice assistant
-Exec=$SCRIPT_DIR/dictator.sh --settings
-Icon=audio-input-microphone
-Terminal=false
-Categories=Settings;Utility;
-EOF
+echo "[5/5] Installing background service & app launcher..."
+"$VENV_DIR/bin/dictator" service install
 
 echo ""
-echo "==================================="
-echo " Installation Complete!"
-echo "==================================="
+echo "========================================="
+echo " Dictator v2.1 Installed!"
+echo "========================================="
 echo ""
-echo " Service status:  systemctl --user status dictator"
-echo " View logs:       journalctl --user -u dictator -f"
-echo " Manual run:      ./dictator.sh"
-echo " Settings app:    dictator-config (or ./dictator.sh --settings)"
+echo "  Open Settings:      Click tray icon, hover overlay gear, or press Ctrl+Alt+,"
+echo "  CLI Settings:       dictator-config"
+echo "  Health check:       dictator doctor"
+echo "  List microphones:   dictator devices"
+echo "  Manage models:      dictator models"
 echo ""
-echo " Usage:"
-echo "   Say 'Hey Jarvis' or press F9 (dictate) / F10 (agent)"
-echo "   Configure your microphone in the Settings app"
+echo "  Hotkeys:"
+echo "    F9 / Ctrl+Space   Toggle continuous dictation"
+echo "    F8 (hold)         Push-to-Talk dictation"
+echo "    Ctrl+Alt+,        Open embedded Settings & Audio Studio"
+echo "    F10               Toggle Agent mode"
 echo ""

@@ -1,0 +1,98 @@
+name: Build & Release Native Packages
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.os_label }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os_label: linux-x86_64
+            runner: ubuntu-24.04
+          - os_label: macos-arm64
+            runner: macos-15
+          - os_label: windows-x86_64
+            runner: windows-2022
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libportaudio2 portaudio19-dev xdotool xclip
+
+      - name: Install macOS PortAudio
+        if: runner.os == 'macOS'
+        run: brew install portaudio
+
+      - name: Install dependencies & PyInstaller
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python -e ".[packaging]" || uv pip install --python .venv/Scripts/python.exe -e ".[packaging]"
+
+      - name: Build native app bundle
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            .venv/Scripts/pyinstaller.exe --clean --noconfirm packaging/dictator.spec
+          else
+            .venv/bin/pyinstaller --clean --noconfirm packaging/dictator.spec
+          fi
+
+      - name: Package Linux archive
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p release
+          tar -czf release/Dictator-linux-x86_64.tar.gz -C dist Dictator
+
+      - name: Package macOS DMG
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p release
+          hdiutil create -volname "Dictator" -srcfolder dist/Dictator.app -ov -format UDZO release/Dictator-macos-arm64.dmg
+
+      - name: Package Windows ZIP
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Compress-Archive -Path dist\Dictator\* -DestinationPath release\Dictator-windows-x86_64.zip
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dictator-${{ matrix.os_label }}
+          path: release/*
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

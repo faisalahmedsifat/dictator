@@ -1,32 +1,27 @@
-FROM python:3.13-slim
+FROM python:3.12-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ffmpeg \
     xdotool \
+    xclip \
     libportaudio2 \
     portaudio19-dev \
     libpulse0 \
     pulseaudio-utils \
-    wget \
-    tk \
+    libxcb-cursor0 \
+    libxcb-xinerama0 \
+    libxkbcommon-x11-0 \
+    libegl1 \
+    libgl1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
-    && pip install --no-cache-dir --no-deps openwakeword \
-    && python -c "import openwakeword; openwakeword.utils.download_models()"
-
+COPY pyproject.toml README.md ./
 COPY src/ src/
-COPY dictate.py .
 
-RUN mkdir -p src/models && \
-    python -c "import openwakeword, shutil; \
-        paths = openwakeword.get_pretrained_model_paths(); \
-        m = next((p for p in paths if 'hey_jarvis' in p), None); \
-        shutil.copy(m, 'src/models/hey_jarvis_v0.1.onnx') if m else print('warn: no jarvis model')" && \
-    python -c "from faster_whisper import WhisperModel; WhisperModel('base.en', device='cpu', compute_type='int8')"
+RUN pip install --no-cache-dir . \
+    && pip install --no-cache-dir --no-deps openwakeword \
+    && dictator models download moonshine-small
 
-ENTRYPOINT ["python", "-u", "dictate.py"]
+ENTRYPOINT ["dictator", "run"]
 CMD []
