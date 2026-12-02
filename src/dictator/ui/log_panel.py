@@ -209,11 +209,12 @@ class LogOverlayPanel(QWidget):
     def paintEvent(self, event) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        pal = theme.get_theme()
         rect = QRectF(1.0, 1.0, self.width() - 2.0, self.height() - 2.0)
         path = QPainterPath()
         path.addRoundedRect(rect, theme.RADIUS, theme.RADIUS)
-        p.fillPath(path, QBrush(self._bg))
-        p.setPen(QPen(QColor(*theme.BORDER_RGBA), 1.0))
+        p.fillPath(path, QBrush(QColor(*pal.overlay_rgb, theme.BG_ALPHA_LOG)))
+        p.setPen(QPen(QColor(*pal.overlay_border_rgba), 1.0))
         p.drawPath(path)
 
     def _add_widget(self, w: QWidget) -> None:

@@ -172,14 +172,18 @@ class MainOverlayPanel(QWidget):
         p.fillPath(path, QBrush(QColor(*theme.BG_RGB, theme.BG_ALPHA)))
 
         # Crisp 1px neutral border; subtle semantic tint only while actively listening
+        pal = theme.get_theme()
         if self._status == "listening":
-            border = QColor(34, 197, 94, 115)
+            border = QColor(pal.semantic_ok)
+            border.setAlpha(125)
         elif self._status == "agent":
-            border = QColor(59, 130, 246, 125)
+            border = QColor(pal.accent)
+            border.setAlpha(135)
         elif self._status == "processing":
-            border = QColor(245, 158, 11, 115)
+            border = QColor(pal.semantic_warn)
+            border.setAlpha(125)
         else:
-            border = QColor(*theme.BORDER_RGBA)
+            border = QColor(*pal.overlay_border_rgba)
 
         p.setPen(QPen(border, 1.0))
         p.drawPath(path)
@@ -259,10 +263,13 @@ class MainOverlayPanel(QWidget):
         self.update()
 
     def apply_settings(self, ui_cfg) -> None:
+        theme.set_theme(getattr(ui_cfg, "theme", theme.DEFAULT_THEME_ID))
         self._ui_enabled = ui_cfg.animations
         self._viz_enabled = ui_cfg.visualizer
         self.setWindowOpacity(ui_cfg.overlay_opacity)
+        self.settings_btn.setIcon(icons.svg_icon("settings", theme.TEXT_SECONDARY, 14))
         self.set_status(self._status)
+        self.update()
 
     def _do_fade(self, show: bool) -> None:
         self._opacity_anim.stop()

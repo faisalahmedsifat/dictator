@@ -81,6 +81,7 @@ class HotkeysConfig:
 
 @dataclass
 class UIConfig:
+    theme: str = "studio-amber"  # "studio-amber" | "braun-vermilion" | "noir-ivory"
     animations: bool = True
     overlay_opacity: float = 0.92
     visualizer: bool = True

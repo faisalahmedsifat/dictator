@@ -55,10 +55,10 @@ class ToggleSwitch(QAbstractButton):
         p.setRenderHint(QPainter.Antialiasing)
         w, h = self.width(), self.height()
         r = h / 2.0
+        pal = theme.get_theme()
 
-        # Track color smoothly interpolates from zinc neutral to locked brand accent
-        off_c = QColor("#27272F")
-        on_c = QColor(theme.ACCENT)
+        off_c = QColor(pal.toggle_off)
+        on_c = QColor(pal.accent)
         t = self._pos
         track = QColor(
             int(off_c.red() + (on_c.red() - off_c.red()) * t),
@@ -72,11 +72,20 @@ class ToggleSwitch(QAbstractButton):
         p.setBrush(QBrush(track))
         p.drawRoundedRect(QRectF(0, 0, w, h), r, r)
 
-        # Crisp white thumb
+        # High-contrast thumb interpolates cleanly for both dark-ink (amber/ivory) & light-ink (vermilion) tracks
         pad = 3.0
         knob_d = h - pad * 2
         x = pad + (w - knob_d - pad * 2) * t
-        p.setBrush(QColor("#FFFFFF" if self.isEnabled() else "#9CA3AF"))
+        k_off = QColor(pal.text)
+        k_on = QColor(pal.toggle_knob_on)
+        knob_c = QColor(
+            int(k_off.red() + (k_on.red() - k_off.red()) * t),
+            int(k_off.green() + (k_on.green() - k_off.green()) * t),
+            int(k_off.blue() + (k_on.blue() - k_off.blue()) * t),
+        )
+        if not self.isEnabled():
+            knob_c.setAlpha(130)
+        p.setBrush(knob_c)
         p.drawEllipse(QRectF(x, pad, knob_d, knob_d))
 
 

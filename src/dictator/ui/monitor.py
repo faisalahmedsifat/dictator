@@ -298,14 +298,13 @@ class OverlayMonitor:
 
     def _show_settings(self, tab_index: int | None = None) -> None:
         """Show and focus the embedded Settings window inside this Qt app."""
-        from ..settings_app import STYLESHEET, SettingsWindow
+        from ..settings_app import SettingsWindow
 
         if self._settings_win is None:
             self._settings_win = SettingsWindow(
                 embedded=True,
                 on_saved=self._on_config_saved,
             )
-            self._settings_win.setStyleSheet(STYLESHEET)
 
         self._settings_win.prepare_show(tab_index)
         self._settings_win.show()
@@ -398,8 +397,12 @@ class OverlayMonitor:
             elif kind == "log" and log:
                 log.append_stream_line(str(data))
             elif kind == "settings":
+                theme.set_theme(getattr(data, "theme", theme.DEFAULT_THEME_ID))
                 if main:
                     main.apply_settings(data)
+                if log:
+                    log.update()
+                self._refresh_tray_meta()
             elif kind == "state_label":
                 if self._tray is not None:
                     self._tray.setToolTip(f"Dictator — {data}")

@@ -55,278 +55,8 @@ from .ui.widgets import ToggleSwitch
 # Primary 3 best-fit local models shown upfront; remaining 4 behind progressive disclosure
 _PRIMARY_MODEL_IDS = ("moonshine-small", "moonshine-medium", "parakeet-tdt-0.6b-v2")
 
-# ---------------------------------------------------------------------------
-# Unified Operate-Mode Stylesheet (1 neutral zinc family, 1 locked accent #3B82F6)
-# ---------------------------------------------------------------------------
-
-STYLESHEET = """
-QWidget {
-    background-color: #09090B;
-    color: #F4F4F5;
-    font-size: 13px;
-}
-QLabel {
-    background-color: transparent;
-}
-QScrollArea, QScrollArea > QWidget > QWidget {
-    background-color: transparent;
-    border: none;
-}
-QScrollBar:vertical {
-    background: transparent;
-    width: 6px;
-    margin: 2px 0;
-}
-QScrollBar::handle:vertical {
-    background: #27272F;
-    border-radius: 3px;
-    min-height: 28px;
-}
-QScrollBar::handle:vertical:hover {
-    background: #3F3F4A;
-}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-    height: 0px;
-}
-QWidget#SidebarRail {
-    background-color: #101014;
-    border-right: 1px solid rgba(255, 255, 255, 0.08);
-}
-QFrame#FooterBar {
-    background-color: #101014;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-}
-QListWidget#Sidebar {
-    background-color: transparent;
-    border: none;
-    padding: 4px 10px;
-    outline: 0;
-}
-QListWidget#Sidebar::item {
-    padding: 9px 12px;
-    border-radius: 8px;
-    margin: 2px 0px;
-    color: #A1A1AA;
-    font-weight: 500;
-}
-QListWidget#Sidebar::item:hover {
-    background-color: #18181E;
-    color: #F4F4F5;
-}
-QListWidget#Sidebar::item:selected {
-    background-color: #1D1F29;
-    color: #FFFFFF;
-    font-weight: 600;
-}
-QFrame#Panel {
-    background-color: #15151A;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 12px;
-}
-QFrame#Divider {
-    background-color: rgba(255, 255, 255, 0.07);
-    max-height: 1px;
-    min-height: 1px;
-    border: none;
-}
-QFrame#SelectRow {
-    background-color: #15151A;
-    border: 1px solid rgba(255, 255, 255, 0.07);
-    border-radius: 8px;
-}
-QFrame#SelectRow:hover {
-    background-color: #1A1A21;
-    border-color: rgba(255, 255, 255, 0.14);
-}
-QFrame#SelectRow[selected="true"] {
-    background-color: #131B2B;
-    border: 1px solid #3B82F6;
-}
-QLabel#PageTitle {
-    font-size: 18px;
-    font-weight: 700;
-    color: #FAFAFA;
-}
-QLabel#PageSubtitle {
-    font-size: 12.5px;
-    color: #A1A1AA;
-}
-QLabel#SectionHeading {
-    font-size: 12px;
-    font-weight: 600;
-    color: #A1A1AA;
-}
-QLabel#RowTitle {
-    font-size: 13px;
-    font-weight: 600;
-    color: #F4F4F5;
-}
-QLabel#RowSub {
-    font-size: 12px;
-    color: #A1A1AA;
-}
-QLabel#Muted {
-    font-size: 12px;
-    color: #71717A;
-}
-QLabel#MetaTag {
-    background-color: #202028;
-    color: #D4D4D8;
-    border-radius: 6px;
-    padding: 2px 7px;
-    font-size: 11px;
-    font-weight: 500;
-}
-QLabel#StatusOk {
-    color: #4ADE80;
-    font-size: 12px;
-    font-weight: 600;
-}
-QLabel#StatusWarn {
-    color: #FBBF24;
-    font-size: 12px;
-    font-weight: 600;
-}
-QLabel#StatusErr {
-    color: #F87171;
-    font-size: 12px;
-    font-weight: 600;
-}
-QLabel#StatusNeutral {
-    color: #A1A1AA;
-    font-size: 12px;
-    font-weight: 500;
-}
-QPushButton {
-    background-color: #1C1C23;
-    color: #F4F4F5;
-    border: 1px solid rgba(255, 255, 255, 0.10);
-    border-radius: 8px;
-    padding: 6px 12px;
-    font-weight: 500;
-}
-QPushButton:hover {
-    background-color: #24242D;
-    border-color: rgba(255, 255, 255, 0.18);
-}
-QPushButton:focus {
-    border: 1.5px solid #3B82F6;
-}
-QPushButton:pressed {
-    background-color: #17171D;
-}
-QPushButton:disabled {
-    color: #52525B;
-    background-color: #141419;
-    border-color: rgba(255, 255, 255, 0.05);
-}
-QPushButton#PrimaryAction {
-    background-color: #3B82F6;
-    color: #FFFFFF;
-    border: none;
-    font-weight: 600;
-    padding: 7px 14px;
-}
-QPushButton#PrimaryAction:hover {
-    background-color: #60A5FA;
-}
-QPushButton#Ghost {
-    background-color: transparent;
-    color: #A1A1AA;
-    border: none;
-    padding: 5px 8px;
-    font-weight: 500;
-}
-QPushButton#Ghost:hover {
-    color: #F4F4F5;
-    background-color: rgba(255, 255, 255, 0.06);
-}
-QPushButton#Destructive {
-    background-color: transparent;
-    color: #F87171;
-    border: 1px solid rgba(239, 68, 68, 0.30);
-}
-QPushButton#Destructive:hover {
-    background-color: rgba(239, 68, 68, 0.14);
-}
-QPushButton#Keycap {
-    background-color: #18181F;
-    color: #E4E4E7;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-bottom: 2px solid rgba(255, 255, 255, 0.18);
-    border-radius: 7px;
-    padding: 5px 12px;
-    font-family: monospace;
-    font-size: 12px;
-    font-weight: 600;
-}
-QPushButton#Keycap:hover {
-    background-color: #21212B;
-    border-color: rgba(255, 255, 255, 0.25);
-}
-QPushButton#Keycap[capturing="true"] {
-    background-color: #131B2B;
-    border: 1.5px solid #3B82F6;
-    color: #93C5FD;
-}
-QComboBox {
-    background-color: #1C1C23;
-    border: 1px solid rgba(255, 255, 255, 0.10);
-    border-radius: 8px;
-    padding: 6px 11px;
-    min-height: 20px;
-}
-QComboBox:focus {
-    border-color: #3B82F6;
-}
-QComboBox::drop-down {
-    border: none;
-    width: 24px;
-}
-QComboBox QAbstractItemView {
-    background-color: #18181F;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    selection-background-color: #252736;
-}
-QPlainTextEdit {
-    background-color: #0E0E12;
-    border: 1px solid rgba(255, 255, 255, 0.10);
-    border-radius: 8px;
-    padding: 8px 10px;
-    color: #F4F4F5;
-    font-family: monospace;
-    font-size: 12px;
-}
-QPlainTextEdit:focus {
-    border-color: #3B82F6;
-}
-QSlider::groove:horizontal {
-    height: 4px;
-    background: #27272F;
-    border-radius: 2px;
-}
-QSlider::sub-page:horizontal {
-    background: #3B82F6;
-    border-radius: 2px;
-}
-QSlider::handle:horizontal {
-    background: #FAFAFA;
-    width: 14px;
-    height: 14px;
-    margin: -5px 0;
-    border-radius: 7px;
-}
-QProgressBar {
-    background-color: #23232C;
-    border: none;
-    border-radius: 3px;
-    height: 5px;
-}
-QProgressBar::chunk {
-    background-color: #3B82F6;
-    border-radius: 3px;
-}
-"""
+# Dynamic stylesheet generated from theme.py palettes
+STYLESHEET = theme.build_settings_stylesheet()
 
 
 # ---------------------------------------------------------------------------
@@ -407,33 +137,113 @@ class LevelMeterWidget(QWidget):
     def paintEvent(self, event) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        pal = theme.get_theme()
         w, h = self.width(), self.height()
         track_h = 8
         y = (h - track_h) / 2.0
 
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#23232C"))
+        p.setBrush(QColor(pal.toggle_off))
         p.drawRoundedRect(QRectF(0, y, w, track_h), 4, 4)
 
         fill_w = w * self._level
         if fill_w > 2:
             grad = QLinearGradient(0, 0, w, 0)
-            grad.setColorAt(0.0, QColor("#22C55E"))
+            grad.setColorAt(0.0, QColor(pal.semantic_ok))
             grad.setColorAt(0.72, QColor("#4ADE80"))
-            grad.setColorAt(0.86, QColor("#F59E0B"))
-            grad.setColorAt(1.0, QColor("#EF4444"))
+            grad.setColorAt(0.86, QColor(pal.semantic_warn))
+            grad.setColorAt(1.0, QColor(pal.semantic_err))
             p.setBrush(QBrush(grad))
             p.drawRoundedRect(QRectF(0, y, fill_w, track_h), 4, 4)
 
         if self._peak > 0.04:
             px = max(3.0, min(w - 3.0, w * self._peak))
-            p.setBrush(QColor("#EF4444") if self._peak > 0.90 else QColor("#FAFAFA"))
+            p.setBrush(QColor(pal.semantic_err) if self._peak > 0.90 else QColor(pal.text))
             p.drawRoundedRect(QRectF(px - 1.5, y - 2, 3, track_h + 4), 1.5, 1.5)
 
-        p.setPen(QPen(QColor(21, 21, 26, 160), 1.5))
+        p.setPen(QPen(QColor(*pal.overlay_rgb, 175), 1.5))
         for frac in (0.25, 0.50, 0.75, 0.90):
             tx = w * frac
             p.drawLine(int(tx), int(y), int(tx), int(y + track_h))
+
+
+class _SwatchPreview(QWidget):
+    """Mini studio hardware swatch preview drawn cleanly for each ThemePalette."""
+
+    def __init__(self, palette: theme.ThemePalette, parent=None) -> None:
+        super().__init__(parent)
+        self._pal = palette
+        self.setFixedHeight(34)
+
+    def paintEvent(self, event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h = self.width(), self.height()
+
+        # Mini window frame (canvas + sidebar + surface card + accent pill)
+        p.setPen(QPen(QColor(*self._pal.overlay_border_rgba), 1.0))
+        p.setBrush(QColor(self._pal.bg_canvas))
+        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 6, 6)
+
+        # Mini sidebar strip
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(self._pal.bg_sidebar))
+        p.drawRoundedRect(QRectF(2, 2, w * 0.28, h - 4), 4, 4)
+
+        # Mini surface card
+        cx = w * 0.34
+        cw = w * 0.60
+        p.setBrush(QColor(self._pal.bg_surface))
+        p.drawRoundedRect(QRectF(cx, 5, cw, h - 10), 4, 4)
+
+        # Mini text bar + accent pill inside surface
+        p.setBrush(QColor(self._pal.text_secondary))
+        p.drawRoundedRect(QRectF(cx + 6, 11, cw * 0.45, 3), 1.5, 1.5)
+        p.setBrush(QColor(self._pal.accent))
+        p.drawRoundedRect(QRectF(cx + cw - 24, 10, 18, 12), 6, 6)
+        p.setBrush(QColor(self._pal.toggle_knob_on))
+        p.drawEllipse(QRectF(cx + cw - 15, 12.5, 7, 7))
+
+
+class ThemeSwatchCard(QFrame):
+    clicked = Signal()
+
+    def __init__(self, palette: theme.ThemePalette, parent=None) -> None:
+        super().__init__(parent)
+        self.palette_id = palette.id
+        self.setObjectName("ThemeCard")
+        self.setCursor(Qt.PointingHandCursor)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(11, 10, 11, 10)
+        lay.setSpacing(7)
+
+        lay.addWidget(_SwatchPreview(palette))
+
+        hdr = QHBoxLayout()
+        hdr.setSpacing(6)
+        name_lbl = QLabel(palette.name)
+        name_lbl.setObjectName("RowTitle")
+        self.dot = RadioDot()
+        hdr.addWidget(name_lbl, 1)
+        hdr.addWidget(self.dot)
+        lay.addLayout(hdr)
+
+        sub_lbl = QLabel(palette.subtitle)
+        sub_lbl.setObjectName("Muted")
+        lay.addWidget(sub_lbl)
+
+    def set_selected(self, selected: bool) -> None:
+        self.setProperty("selected", selected)
+        self.dot.set_selected(selected)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
 
 
 class SelectableRow(QFrame):
@@ -666,16 +476,18 @@ class SettingsWindow(QWidget):
 
         self.setWindowTitle("Dictator")
         self.setWindowIcon(icons.tray_mic_icon(theme.ACCENT))
-        self.resize(860, 620)
-        self.setMinimumSize(760, 520)
+        self.resize(860, 680)
+        self.setMinimumSize(760, 560)
 
         self.cfg = cfg_mod.load()
+        self._selected_theme_id: str = theme.set_theme(self.cfg.ui.theme).id
         self._devices: list[devices_mod.AudioDevice] = []
         self._selected_source_id: str = self.cfg.audio.preferred_source_name
         self._selected_device_name: str = self.cfg.audio.preferred_device
         self._selected_model_id: str = self.cfg.transcription.model
         self._mic_rows: dict[str, SelectableRow] = {}
         self._model_rows: dict[str, SelectableRow] = {}
+        self._theme_cards: dict[str, ThemeSwatchCard] = {}
         self._model_status_widgets: dict[str, tuple[QLabel, QPushButton, QProgressBar]] = {}
         self._download_workers: dict[str, ModelDownloadWorker] = {}
         self._mic_test_worker: MicTestWorker | None = None
@@ -689,6 +501,7 @@ class SettingsWindow(QWidget):
         self._autosave_timer.timeout.connect(self._persist_now)
 
         self._build_layout()
+        self._apply_theme(self._selected_theme_id, save=False)
         self._refresh_devices(start_monitor=not embedded)
         self._refresh_service_status()
         self._suppress_autosave = False
@@ -711,6 +524,7 @@ class SettingsWindow(QWidget):
     def prepare_show(self, tab_index: int | None = None) -> None:
         self._suppress_autosave = True
         self.cfg = cfg_mod.load()
+        self._apply_theme(self.cfg.ui.theme, save=False)
         self._selected_source_id = self.cfg.audio.preferred_source_name
         self._selected_device_name = self.cfg.audio.preferred_device
         self._selected_model_id = self.cfg.transcription.model
@@ -781,12 +595,13 @@ class SettingsWindow(QWidget):
         brand_row = QHBoxLayout()
         brand_row.setContentsMargins(16, 0, 14, 10)
         brand_row.setSpacing(10)
-        brand_icon = QLabel()
-        brand_icon.setPixmap(icons.tray_mic_icon(theme.ACCENT).pixmap(22, 22))
-        brand_name = QLabel("Dictator")
-        brand_name.setStyleSheet("font-size: 15.5px; font-weight: 700; color: #FAFAFA;")
-        brand_row.addWidget(brand_icon)
-        brand_row.addWidget(brand_name)
+        self.brand_icon = QLabel()
+        self.brand_icon.setPixmap(icons.tray_mic_icon(theme.ACCENT).pixmap(22, 22))
+        self.brand_name = QLabel("Dictator")
+        self.brand_name.setObjectName("PageTitle")
+        self.brand_name.setStyleSheet("font-size: 15.5px; font-weight: 700;")
+        brand_row.addWidget(self.brand_icon)
+        brand_row.addWidget(self.brand_name)
         brand_row.addStretch(1)
         rail_lay.addLayout(brand_row)
 
@@ -934,7 +749,7 @@ class SettingsWindow(QWidget):
         ctrl_row.addWidget(self._gain_container, 1)
 
         self.test_btn = QPushButton("  Test Mic (3s)")
-        self.test_btn.setIcon(icons.svg_icon("play", "#FFFFFF", 13))
+        self.test_btn.setIcon(icons.svg_icon("play", theme.get_theme().accent_fg, 13))
         self.test_btn.setObjectName("PrimaryAction")
         self.test_btn.setCursor(Qt.PointingHandCursor)
         self.test_btn.clicked.connect(self._run_mic_test)
@@ -943,7 +758,9 @@ class SettingsWindow(QWidget):
 
         self.test_result_lbl = QLabel("")
         self.test_result_lbl.setWordWrap(True)
-        self.test_result_lbl.setStyleSheet("color: #93C5FD; font-size: 12.5px; padding-top: 2px;")
+        self.test_result_lbl.setStyleSheet(
+            f"color: {theme.get_theme().agent_text}; font-size: 12.5px; padding-top: 2px;"
+        )
         self.test_result_lbl.hide()
         mp_lay.addWidget(self.test_result_lbl)
         lay.addWidget(meter_panel)
@@ -1553,6 +1370,22 @@ class SettingsWindow(QWidget):
         t_col.addWidget(sub)
         lay.addLayout(t_col)
 
+        # Studio Color Theme Picker (3 curated hardware-inspired palettes)
+        sec_th = QLabel("COLOR THEME")
+        sec_th.setObjectName("SectionHeading")
+        lay.addWidget(sec_th)
+
+        th_row = QHBoxLayout()
+        th_row.setSpacing(10)
+        for tid in theme.THEME_ORDER:
+            pal = theme.THEMES[tid]
+            card = ThemeSwatchCard(pal)
+            card.set_selected(tid == self._selected_theme_id)
+            card.clicked.connect(lambda _tid=tid: self._apply_theme(_tid, save=True))
+            self._theme_cards[tid] = card
+            th_row.addWidget(card, 1)
+        lay.addLayout(th_row)
+
         sec_ov = QLabel("FLOATING CAPSULE & AUDIO FEEDBACK")
         sec_ov.setObjectName("SectionHeading")
         lay.addWidget(sec_ov)
@@ -1632,11 +1465,11 @@ class SettingsWindow(QWidget):
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
-        restart_btn = QPushButton("  Restart")
-        restart_btn.setIcon(icons.svg_icon("power", "#FFFFFF", 13))
-        restart_btn.setObjectName("PrimaryAction")
-        restart_btn.setCursor(Qt.PointingHandCursor)
-        restart_btn.clicked.connect(lambda: self._do_service("restart"))
+        self.restart_btn = QPushButton("  Restart")
+        self.restart_btn.setIcon(icons.svg_icon("power", theme.get_theme().accent_fg, 13))
+        self.restart_btn.setObjectName("PrimaryAction")
+        self.restart_btn.setCursor(Qt.PointingHandCursor)
+        self.restart_btn.clicked.connect(lambda: self._do_service("restart"))
 
         stop_btn = QPushButton("Stop")
         stop_btn.setObjectName("Destructive")
@@ -1652,7 +1485,7 @@ class SettingsWindow(QWidget):
         diag_btn.setCursor(Qt.PointingHandCursor)
         diag_btn.clicked.connect(self._run_diagnostics)
 
-        btn_row.addWidget(restart_btn)
+        btn_row.addWidget(self.restart_btn)
         btn_row.addWidget(stop_btn)
         btn_row.addWidget(repair_btn)
         btn_row.addWidget(diag_btn)
@@ -1713,6 +1546,25 @@ class SettingsWindow(QWidget):
     # Collect & Close
     # -----------------------------------------------------------------------
 
+    def _apply_theme(self, theme_id: str, *, save: bool = True) -> None:
+        pal = theme.set_theme(theme_id)
+        self._selected_theme_id = pal.id
+        self.setStyleSheet(theme.build_settings_stylesheet(pal))
+        self.setWindowIcon(icons.tray_mic_icon(pal.accent))
+        self.brand_icon.setPixmap(icons.tray_mic_icon(pal.accent).pixmap(22, 22))
+        self.test_btn.setIcon(icons.svg_icon("play", pal.accent_fg, 13))
+        self.restart_btn.setIcon(icons.svg_icon("power", pal.accent_fg, 13))
+        self.test_result_lbl.setStyleSheet(
+            f"color: {pal.agent_text}; font-size: 12.5px; padding-top: 2px;"
+        )
+        for tid, card in self._theme_cards.items():
+            card.set_selected(tid == pal.id)
+        # Repaint custom-painted widgets (RadioDot, ToggleSwitch, LevelMeterWidget)
+        for child in self.findChildren(QWidget):
+            child.update()
+        if save:
+            self._schedule_save(immediate=True)
+
     def _collect(self) -> cfg_mod.Config:
         self.cfg.audio.preferred_device = self._selected_device_name
         self.cfg.audio.preferred_source_name = self._selected_source_id
@@ -1738,6 +1590,7 @@ class SettingsWindow(QWidget):
         for field_name, btn in self.hotkey_buttons.items():
             setattr(self.cfg.hotkeys, field_name, btn.hotkey())
 
+        self.cfg.ui.theme = self._selected_theme_id
         self.cfg.ui.animations = self.anim_row.isChecked()
         self.cfg.ui.visualizer = self.viz_row.isChecked()
         self.cfg.ui.overlay_opacity = self.opacity_slider.value() / 100.0
@@ -1766,7 +1619,6 @@ def main() -> None:
     font = app.font()
     font.setFamily(fam)
     app.setFont(font)
-    app.setStyleSheet(STYLESHEET)
 
     win = SettingsWindow(embedded=False)
     win.show()
