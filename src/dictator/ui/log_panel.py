@@ -1,44 +1,107 @@
-"""Log overlay panel: top-right agent chat log with markdown bubbles."""
+"""Agent Log Panel: crisp native Qt message feed (no broken QTextBrowser CSS or accent-bar slop)."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QRectF, QVariantAnimation, QEasingCurve
-from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QTextCursor
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QTextBrowser, QVBoxLayout, QWidget
+from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, QVariantAnimation
+from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 
-from . import theme
-from .markdown import to_html, stream_line_to_html
+from . import icons, theme
+from .markdown import to_html
 
-PANEL_W = 700
-PANEL_H = 500
-MAX_BLOCKS = 800
+PANEL_W = 540
+PANEL_H = 440
+MAX_MESSAGES = 80
 
-CSS = f"""
-.msg {{ margin: 2px 0; }}
-.msg .who {{ font-weight: bold; font-size: 13px; }}
-.msg.user {{ background: #3A2E10; border-left: 3px solid {theme.ACCENT_USER};
-            border-radius: 10px; padding: 8px 12px; margin: 4px 60px 8px 0; }}
-.msg.user .who {{ color: {theme.ACCENT_USER}; }}
-.msg.agent {{ background: #10314A; border-left: 3px solid {theme.ACCENT_AGENT};
-            border-radius: 10px; padding: 8px 12px; margin: 4px 0 8px 60px; }}
-.msg.agent .who {{ color: {theme.ACCENT_AGENT}; }}
-.stream {{ color: {theme.DIM}; font-family: monospace; font-size: 12px; margin: 1px 0; }}
-p {{ margin: 4px 0; }}
-h3, h4, h5 {{ margin: 8px 0 4px 0; color: {theme.TEXT}; }}
-ul {{ margin: 4px 0 4px 12px; }}
-li {{ margin: 1px 0; }}
-code {{ background: {theme.CODE_BG}; border-radius: 4px; padding: 1px 4px;
-       font-family: monospace; color: #FFAB70; }}
-pre {{ background: {theme.CODE_BG}; border-radius: 8px; padding: 10px;
-      font-family: monospace; color: #FFAB70; margin: 6px 0; }}
-hr {{ border: none; border-top: 1px solid #444466; }}
-body {{ color: {theme.TEXT}; }}
-"""
+
+class _MessageBubble(QFrame):
+    """Clean, native Qt card for a single user or agent message (zero CSS side-bar hacks)."""
+
+    def __init__(self, role: str, content: str, parent=None) -> None:
+        super().__init__(parent)
+        is_user = role == "user"
+        bg = "#1D1E26" if is_user else "#14161D"
+        border = "rgba(255, 255, 255, 0.10)" if is_user else "rgba(59, 130, 246, 0.25)"
+        self.setStyleSheet(
+            f"""
+            QFrame {{
+                background-color: {bg};
+                border: 1px solid {border};
+                border-radius: 10px;
+            }}
+            """
+        )
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 10, 12, 10)
+        lay.setSpacing(5)
+
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        who = QLabel("You" if is_user else "Claude")
+        who_color = theme.TEXT_SECONDARY if is_user else theme.ACCENT_AGENT
+        who.setStyleSheet(
+            f"color: {who_color}; font-size: 11.5px; font-weight: 700; border: none; background: transparent;"
+        )
+        top.addWidget(who)
+        top.addStretch(1)
+
+        if not is_user:
+            copy_btn = QPushButton("Copy")
+            copy_btn.setCursor(Qt.PointingHandCursor)
+            copy_btn.setStyleSheet(
+                """
+                QPushButton {
+                    background: transparent;
+                    color: #71717A;
+                    border: none;
+                    font-size: 11px;
+                    padding: 2px 6px;
+                }
+                QPushButton:hover {
+                    color: #F4F4F5;
+                    background: rgba(255, 255, 255, 0.08);
+                    border-radius: 4px;
+                }
+                """
+            )
+            copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(content))
+            top.addWidget(copy_btn)
+        lay.addLayout(top)
+
+        body = QLabel()
+        body.setWordWrap(True)
+        body.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        body.setStyleSheet(
+            f"color: {theme.TEXT}; font-size: 13px; border: none; background: transparent;"
+        )
+        if is_user:
+            body.setTextFormat(Qt.PlainText)
+            body.setText(content)
+        else:
+            body.setTextFormat(Qt.RichText)
+            body.setText(
+                f"<style>"
+                f"p {{ margin: 3px 0; }} ul {{ margin: 4px 0 4px 14px; }} li {{ margin: 2px 0; }}"
+                f"code {{ background-color: {theme.CODE_BG}; color: #93C5FD; padding: 1px 4px; font-family: monospace; }}"
+                f"pre {{ background-color: {theme.CODE_BG}; color: #E4E4E7; padding: 8px; font-family: monospace; margin: 6px 0; }}"
+                f"</style>{to_html(content)}"
+            )
+        lay.addWidget(body)
 
 
 class LogOverlayPanel(QWidget):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Dictator Log")
+        self.setWindowTitle("Dictator Agent Log")
         self.setWindowFlags(
             Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
         )
@@ -46,107 +109,170 @@ class LogOverlayPanel(QWidget):
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
 
         self._bg = QColor(*theme.BG_RGB, theme.BG_ALPHA_LOG)
+        self._messages: list[QWidget] = []
+        self._stream_label: QLabel | None = None
 
-        header = QLabel("Agent Log")
+        # --- Header ---
+        header = QLabel("Agent Activity")
         header.setStyleSheet(
-            f"color: {theme.DIM}; font-size: 13px; font-weight: bold; border: none;"
+            f"color: {theme.TEXT}; font-size: 13.5px; font-weight: 700; background: transparent;"
         )
         hint = QLabel("Ctrl+Alt+Enter")
-        hint.setStyleSheet(f"color: {theme.DIM}; font-size: 11px; border: none;")
-        header_row = QHBoxLayout()
-        header_row.addWidget(header)
-        header_row.addStretch(1)
-        header_row.addWidget(hint)
+        hint.setStyleSheet(
+            f"color: {theme.TEXT_MUTED}; font-size: 11px; background: transparent;"
+        )
 
-        self.browser = QTextBrowser()
-        self.browser.setOpenExternalLinks(False)
-        self.browser.setFrameShape(QTextBrowser.NoFrame)
-        self.browser.setStyleSheet(f"""
-            QTextBrowser {{ background: transparent; border: none; color: {theme.TEXT};
-                          font-size: 14px; }}
-        """)
-        self.browser.document().setDefaultStyleSheet(CSS)
+        clear_btn = QPushButton("Clear")
+        clear_btn.setCursor(Qt.PointingHandCursor)
+        clear_btn.setStyleSheet(
+            """
+            QPushButton {
+                background: transparent; color: #A1A1AA; border: none;
+                font-size: 11.5px; padding: 3px 8px; border-radius: 6px;
+            }
+            QPushButton:hover { background: rgba(255,255,255,0.08); color: #F4F4F5; }
+            """
+        )
+        clear_btn.clicked.connect(self.clear_history)
+
+        close_btn = QPushButton("Hide")
+        close_btn.setCursor(Qt.PointingHandCursor)
+        close_btn.setStyleSheet(clear_btn.styleSheet())
+        close_btn.clicked.connect(self.hide_animated)
+
+        hdr_row = QHBoxLayout()
+        hdr_row.setContentsMargins(0, 0, 0, 4)
+        hdr_row.setSpacing(6)
+        hdr_row.addWidget(header)
+        hdr_row.addWidget(hint)
+        hdr_row.addStretch(1)
+        hdr_row.addWidget(clear_btn)
+        hdr_row.addWidget(close_btn)
+
+        # --- Scrollable message stack ---
+        self._scroll = QScrollArea()
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._scroll.setFrameShape(QFrame.NoFrame)
+        self._scroll.setStyleSheet(
+            """
+            QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; border: none; }
+            QScrollBar:vertical { background: transparent; width: 6px; }
+            QScrollBar::handle:vertical { background: #27272F; border-radius: 3px; }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+            """
+        )
+
+        self._feed_host = QWidget()
+        self._feed_layout = QVBoxLayout(self._feed_host)
+        self._feed_layout.setContentsMargins(0, 4, 4, 4)
+        self._feed_layout.setSpacing(10)
+
+        self._empty_lbl = QLabel("Press F10 and speak a command to interact with the agent.")
+        self._empty_lbl.setWordWrap(True)
+        self._empty_lbl.setAlignment(Qt.AlignCenter)
+        self._empty_lbl.setStyleSheet(
+            f"color: {theme.TEXT_MUTED}; font-size: 12.5px; padding: 32px 16px; background: transparent;"
+        )
+        self._feed_layout.addWidget(self._empty_lbl)
+        self._feed_layout.addStretch(1)
+        self._scroll.setWidget(self._feed_host)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 12, 16, 14)
+        layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(6)
-        layout.addLayout(header_row)
-        layout.addWidget(self.browser, 1)
+        layout.addLayout(hdr_row)
+        layout.addWidget(self._scroll, 1)
 
-        # --- geometry (top-right) ---
+        # --- Geometry (top-right) ---
         screen = self.screen().availableGeometry() if self.screen() else None
         if screen:
-            self._x = screen.right() - PANEL_W - 40
-            self._y = 40
+            self._x = screen.right() - PANEL_W - 28
+            self._y = screen.top() + 36
         else:
             self._x, self._y = 100, 40
         self.setGeometry(self._x, self._y, PANEL_W, PANEL_H)
 
-        # --- animations ---
+        # --- Animations ---
         self._slide_anim = QVariantAnimation(self)
         self._slide_anim.setDuration(theme.DUR_SLIDE)
         self._slide_anim.setEasingCurve(QEasingCurve.OutCubic)
         self._slide_anim.valueChanged.connect(self._on_slide)
         self._slide_offset = 0
+
         self._opacity_anim = QVariantAnimation(self)
         self._opacity_anim.setDuration(theme.DUR_FADE)
         self._opacity_anim.setEasingCurve(QEasingCurve.OutCubic)
         self._opacity_anim.valueChanged.connect(self.setWindowOpacity)
         self._opacity_anim.finished.connect(self._on_fade_finished)
 
-    def paintEvent(self, event):
+    def paintEvent(self, event) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        rect = QRectF(1.0, 1.0, self.width() - 2.0, self.height() - 2.0)
         path = QPainterPath()
-        path.addRoundedRect(QRectF(0, 0, self.width(), self.height()), theme.RADIUS, theme.RADIUS)
+        path.addRoundedRect(rect, theme.RADIUS, theme.RADIUS)
         p.fillPath(path, QBrush(self._bg))
-        p.setPen(QPen(QColor(*theme.BORDER_RGBA), 1))
+        p.setPen(QPen(QColor(*theme.BORDER_RGBA), 1.0))
         p.drawPath(path)
 
-    # --- content ---
-
-    def _append_html(self, html: str):
-        sb = self.browser.verticalScrollBar()
-        self.browser.append(html)
-        self._trim_history()
+    def _add_widget(self, w: QWidget) -> None:
+        self._empty_lbl.hide()
+        # Insert right before trailing stretch
+        self._feed_layout.insertWidget(self._feed_layout.count() - 1, w)
+        self._messages.append(w)
+        while len(self._messages) > MAX_MESSAGES:
+            old = self._messages.pop(0)
+            old.hide()
+            old.setParent(None)
+            old.deleteLater()
+        sb = self._scroll.verticalScrollBar()
         sb.setValue(sb.maximum())
 
-    def _trim_history(self):
-        doc = self.browser.document()
-        if doc.blockCount() > MAX_BLOCKS:
-            cursor = QTextCursor(doc)
-            cursor.movePosition(QTextCursor.Start)
-            # Remove enough blocks to get back under the cap
-            excess = doc.blockCount() - MAX_BLOCKS
-            for _ in range(excess):
-                cursor.movePosition(QTextCursor.NextBlock, QTextCursor.KeepAnchor)
-            cursor.removeSelectedText()
+    def append_user(self, text: str) -> None:
+        self._stream_label = None
+        self._add_widget(_MessageBubble("user", text))
 
-    def append_user(self, text: str):
-        self._append_html(
-            f'<div class="msg user"><span class="who">You</span><br>{html_escape(text)}</div>'
-        )
+    def append_agent(self, text: str) -> None:
+        self._stream_label = None
+        self._add_widget(_MessageBubble("agent", text))
 
-    def append_agent(self, text: str):
-        self._append_html(
-            f'<div class="msg agent"><span class="who">Claude</span><br>{to_html(text)}</div>'
-        )
+    def append_stream_line(self, line: str) -> None:
+        if self._stream_label is None:
+            lbl = QLabel(line)
+            lbl.setWordWrap(True)
+            lbl.setStyleSheet(
+                f"color: {theme.TEXT_MUTED}; font-family: monospace; font-size: 11.5px; "
+                f"background: transparent; padding: 2px 4px;"
+            )
+            self._stream_label = lbl
+            self._add_widget(lbl)
+        else:
+            prev = self._stream_label.text()
+            lines = (prev + "\n" + line).splitlines()[-12:]
+            self._stream_label.setText("\n".join(lines))
+        sb = self._scroll.verticalScrollBar()
+        sb.setValue(sb.maximum())
 
-    def append_stream_line(self, line: str):
-        self._append_html(stream_line_to_html(line))
+    def clear_history(self) -> None:
+        for w in self._messages:
+            w.hide()
+            w.setParent(None)
+            w.deleteLater()
+        self._messages.clear()
+        self._stream_label = None
+        self._empty_lbl.show()
 
-    # --- show/hide with fade + slide from right ---
-
-    def _on_slide(self, off):
+    def _on_slide(self, off) -> None:
         self._slide_offset = int(off)
         self.move(self._x + self._slide_offset, self._y)
 
-    def _do_fade(self, show: bool):
+    def _do_fade(self, show: bool) -> None:
         self._opacity_anim.stop()
         self._slide_anim.stop()
         if show:
             self.show()
-            self._slide_anim.setStartValue(-30.0)
+            self._slide_anim.setStartValue(16.0)
             self._slide_anim.setEndValue(0.0)
             self._slide_anim.start()
             self._opacity_anim.setStartValue(0.0)
@@ -154,29 +280,24 @@ class LogOverlayPanel(QWidget):
             self._opacity_anim.start()
         else:
             self._slide_anim.setStartValue(float(self._slide_offset))
-            self._slide_anim.setEndValue(-30.0)
+            self._slide_anim.setEndValue(16.0)
             self._slide_anim.start()
             self._opacity_anim.setStartValue(self.windowOpacity())
             self._opacity_anim.setEndValue(0.0)
             self._opacity_anim.start()
 
-    def _on_fade_finished(self):
+    def _on_fade_finished(self) -> None:
         if self.windowOpacity() == 0.0:
             self.hide()
             self.setWindowOpacity(1.0)
 
-    def toggle(self):
+    def toggle(self) -> None:
         self._do_fade(not self.isVisible() or self.windowOpacity() < 0.5)
 
-    def hide_animated(self):
+    def hide_animated(self) -> None:
         if self.isVisible():
             self._do_fade(False)
 
-    def show_animated(self):
+    def show_animated(self) -> None:
         if not self.isVisible():
             self._do_fade(True)
-
-
-def html_escape(text: str) -> str:
-    import html as _html
-    return _html.escape(text)

@@ -130,7 +130,7 @@ class OverlayMonitor:
         app = QApplication([])
         app.setQuitOnLastWindowClosed(False)
         app.setApplicationName("Dictator")
-        app.setWindowIcon(icons.tray_mic_icon("#38BDF8"))
+        app.setWindowIcon(icons.tray_mic_icon(theme.ACCENT))
         self._apply_fonts(app)
 
         self.main_panel = MainOverlayPanel()
