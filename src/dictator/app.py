@@ -65,6 +65,7 @@ last_injected_len = 0
 hotkey_listener: GlobalHotKeys | None = None
 ptt_listener: pynput_kb.Listener | None = None
 wake_processor = None  # Lazy-loaded WakeWordListener when enabled
+_wake_failed = False  # Prevents crash-loop if wake word model cannot load (e.g. offline first enable)
 audio_manager: AudioManager | None = None
 _pending_model_reload: str | None = None
 _model_reloading = False
@@ -73,7 +74,8 @@ _state_wakeup = threading.Event()
 
 def _needs_open_mic() -> bool:
     """True whenever the microphone stream must be actively capturing."""
-    return (current_state != State.IDLE) or config.wake_word.enabled or (not config.audio.on_demand)
+    wake_active = config.wake_word.enabled and not _wake_failed
+    return (current_state != State.IDLE) or wake_active or (not config.audio.on_demand)
 
 
 def notify(message: str) -> None:
@@ -91,11 +93,19 @@ def notify(message: str) -> None:
 
 
 def _ensure_wake_processor():
-    global wake_processor
+    global wake_processor, _wake_failed
+    if _wake_failed:
+        return None
     if wake_processor is None:
-        from .wake_listener import WakeWordListener
+        try:
+            from .wake_listener import WakeWordListener
 
-        wake_processor = WakeWordListener(threshold=config.wake_word.threshold)
+            wake_processor = WakeWordListener(threshold=config.wake_word.threshold)
+        except Exception as e:
+            _wake_failed = True
+            print(f"[Wake] Wake word disabled (failed to load): {e}")
+            notify("Wake word unavailable (needs internet once to download 3.8 MB model) — hotkeys still active.")
+            return None
     else:
         wake_processor.threshold = config.wake_word.threshold
     return wake_processor
@@ -704,8 +714,9 @@ def _on_tray_select_model(model_id: str) -> None:
 
 def apply_config(new_cfg: cfg_mod.Config) -> None:
     """Live-apply changes saved to config.toml."""
-    global config, hotkey_listener, ptt_listener, _pending_model_reload
+    global config, hotkey_listener, ptt_listener, _pending_model_reload, _wake_failed
 
+    old_wake = config.wake_word.enabled
     old_model = config.transcription.model
     old_audio = (
         config.audio.preferred_device,
@@ -727,11 +738,10 @@ def apply_config(new_cfg: cfg_mod.Config) -> None:
 
     set_sounds_enabled(config.sounds.enabled)
 
-    if config.wake_word.enabled:
-        try:
-            _ensure_wake_processor()
-        except Exception as e:
-            print(f"[Wake] Could not enable wake word: {e}")
+    if config.wake_word.enabled != old_wake:
+        _wake_failed = False
+    if config.wake_word.enabled and wake_processor is not None:
+        wake_processor.threshold = config.wake_word.threshold
 
     monitor.apply_settings(config.ui)
     _sync_stt_settings()
@@ -923,10 +933,7 @@ def run_daemon(
     monitor.update_status("idle")
 
     if config.wake_word.enabled:
-        try:
-            _ensure_wake_processor()
-        except Exception as e:
-            print(f"[Wake] Wake word disabled (failed to load): {e}")
+        _ensure_wake_processor()
 
     cfg_mod.watcher.on_change(apply_config)
     cfg_mod.watcher.start()
@@ -973,9 +980,11 @@ def run_daemon(
                     continue
 
                 if current_state == State.IDLE:
-                    if config.wake_word.enabled:
-                        chunk = next(audio.stream_iterator)
+                    if config.wake_word.enabled and not _wake_failed:
                         wp = _ensure_wake_processor()
+                        if wp is None:
+                            continue
+                        chunk = next(audio.stream_iterator)
                         word = wp.process_chunk(chunk)
                         if word:
                             print(f"[Wake] Detected: {word}")

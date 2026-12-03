@@ -57,10 +57,10 @@ Download a prebuilt installer directly from the **[Latest GitHub Release](https:
 ### Linux (Ubuntu / Pop!_OS / Debian / Fedora / Arch)
 
 #### Option A — Direct `.deb` Package (Ubuntu / Pop!_OS / Debian)
-1. Download `dictator_2.2.1_amd64.deb` from **[GitHub Releases](https://github.com/faisalahmedsifat/dictator/releases/latest)**.
+1. Download `dictator_2.2.2_amd64.deb` from **[GitHub Releases](https://github.com/faisalahmedsifat/dictator/releases/latest)**.
 2. Install via your Software Center (double-click the `.deb`) or terminal:
    ```bash
-   sudo apt install ./dictator_2.2.1_amd64.deb
+   sudo apt install ./dictator_2.2.2_amd64.deb
    ```
 3. Open **Dictator** from your Applications menu — the built-in **First-Run Setup Studio** launches automatically to verify your mic with a live level meter, download your speech model, pick a theme, and enable background auto-start (no terminal required; `dictator setup` also remains available for CLI users).
 
@@ -80,7 +80,7 @@ curl -fsSL https://raw.githubusercontent.com/faisalahmedsifat/dictator/main/inst
 ### macOS (Apple Silicon / Intel)
 
 #### Option A — Native `.dmg` App Bundle (Apple Silicon)
-1. Download `Dictator-2.2.1-macos-arm64.dmg` from **[GitHub Releases](https://github.com/faisalahmedsifat/dictator/releases/latest)**.
+1. Download `Dictator-2.2.2-macos-arm64.dmg` from **[GitHub Releases](https://github.com/faisalahmedsifat/dictator/releases/latest)**.
 2. Open the `.dmg` and drag **Dictator.app** into **Applications**.
 3. Open **Dictator.app** (if macOS warns about an unidentified developer, right-click **Dictator.app → Open** or run `xattr -dr com.apple.quarantine /Applications/Dictator.app`).
 4. Complete the in-app **Setup Studio** (mic test, offline model download, LaunchAgent auto-start) and grant **Microphone** & **Accessibility** permissions under *System Settings → Privacy & Security*.
@@ -97,7 +97,7 @@ Grant **Microphone** and **Accessibility** permissions when macOS prompts, and D
 ### Windows (10 / 11, 64-bit)
 
 #### Option A — Direct Windows Installer (`.exe`)
-1. Download `DictatorSetup-2.2.1-windows-x64.exe` (or the portable `.zip`) from **[GitHub Releases](https://github.com/faisalahmedsifat/dictator/releases/latest)**.
+1. Download `DictatorSetup-2.2.2-windows-x64.exe` (or the portable `.zip`) from **[GitHub Releases](https://github.com/faisalahmedsifat/dictator/releases/latest)**.
 2. Run the installer (no admin privileges required). If SmartScreen prompts, click **More info → Run anyway**.
 3. The built-in **Setup Studio** opens on first launch to test your mic, download the speech model, pick a theme, and enable Windows Startup — no terminal needed.
 
