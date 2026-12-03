@@ -7,8 +7,6 @@ import sys
 import threading
 import time
 
-from pynput.keyboard import Controller, Key
-
 from .context import is_active_window_terminal
 
 IS_LINUX = sys.platform.startswith("linux")
@@ -16,7 +14,19 @@ IS_MACOS = sys.platform == "darwin"
 IS_WINDOWS = sys.platform == "win32"
 
 _clipboard_lock = threading.Lock()
-_kb = Controller()
+_kb = None
+_Key = None
+
+
+def _get_kb():
+    """Lazily initialize pynput keyboard Controller so headless CLI calls don't require DISPLAY."""
+    global _kb, _Key
+    if _kb is None:
+        from pynput.keyboard import Controller, Key
+
+        _kb = Controller()
+        _Key = Key
+    return _kb, _Key
 
 
 def has_xclip() -> bool:
@@ -155,17 +165,19 @@ def _send_paste_shortcut() -> None:
         return
 
     if IS_MACOS:
-        with _kb.pressed(Key.cmd):
-            _kb.tap("v")
+        kb, Key = _get_kb()
+        with kb.pressed(Key.cmd):
+            kb.tap("v")
         return
 
     if IS_WINDOWS:
+        kb, Key = _get_kb()
         if is_active_window_terminal():
-            with _kb.pressed(Key.ctrl, Key.shift):
-                _kb.tap("v")
+            with kb.pressed(Key.ctrl, Key.shift):
+                kb.tap("v")
         else:
-            with _kb.pressed(Key.ctrl):
-                _kb.tap("v")
+            with kb.pressed(Key.ctrl):
+                kb.tap("v")
 
 
 def _paste_via_clipboard(text: str, restore_clipboard: bool = True) -> bool:
@@ -210,12 +222,13 @@ def type_text_direct(text: str) -> None:
                 )
         return
 
+    kb, Key = _get_kb()
     parts = text.split("\n")
     for idx, part in enumerate(parts):
         if part:
-            _kb.type(part)
+            kb.type(part)
         if idx < len(parts) - 1:
-            _kb.tap(Key.enter)
+            kb.tap(Key.enter)
 
 
 def type_text(
@@ -240,8 +253,9 @@ def backspace(n: int) -> None:
         cmd = ["xdotool", "key", "--delay", "1", "--clearmodifiers"] + ["BackSpace"] * n
         subprocess.run(cmd, check=False, stderr=subprocess.DEVNULL)
         return
+    kb, Key = _get_kb()
     for _ in range(n):
-        _kb.tap(Key.backspace)
+        kb.tap(Key.backspace)
 
 
 def common_prefix_len(a: str, b: str) -> int:
