@@ -55,7 +55,7 @@ jobs:
       - name: Install dependencies & PyInstaller
         shell: bash
         run: |
-          uv venv --python 3.12 .venv
+          uv venv --clear --python 3.12 .venv
           if [ "${{ runner.os }}" = "Windows" ]; then
             uv pip install --python .venv/Scripts/python.exe -e ".[packaging]"
           else

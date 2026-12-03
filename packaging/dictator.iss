@@ -1,7 +1,9 @@
 ; Inno Setup Script for Dictator v2.1 (Windows Installer EXE)
 
 #define MyAppName "Dictator"
-#define MyAppVersion "2.1.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "2.1.0"
+#endif
 #define MyAppPublisher "Dictator"
 #define MyAppURL "https://github.com/faisalahmedsifat/dictator"
 #define MyAppExeName "Dictator.exe"
@@ -18,7 +20,7 @@ DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 OutputDir=..\release
 OutputBaseFilename=DictatorSetup-{#MyAppVersion}-windows-x64
-Compression=lzma2/ultra64
+Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=lowest
