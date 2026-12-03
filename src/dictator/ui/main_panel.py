@@ -10,8 +10,10 @@ Design principles (Operate mode + anti-slop):
 """
 from __future__ import annotations
 
+import sys
+
 from PySide6.QtCore import QEasingCurve, QPoint, QRectF, QSize, Qt, QVariantAnimation, Signal
-from PySide6.QtGui import QBrush, QColor, QFontMetrics, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QBrush, QColor, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -26,7 +28,7 @@ from .widgets import StatusPill, ThinkingDots, VisualizerBar
 MIN_HEIGHT = 40
 MAX_HEIGHT = 180
 PANEL_WIDTH = 480
-BOTTOM_MARGIN = 44
+BOTTOM_MARGIN = 84  # Clears floating docks (Pop!_OS Cosmic Dock, macOS Dock, Windows Taskbar)
 PAD_H = 14
 PAD_V = 8
 
@@ -37,9 +39,24 @@ class MainOverlayPanel(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("Dictator Overlay")
-        self.setWindowFlags(
-            Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
-        )
+        # On Linux X11 (GNOME Mutter / pop-shell), Qt.Tool gets iconified or trapped on
+        # Workspace 0 when no normal parent window exists. Qt.ToolTip stays floating,
+        # non-focus-stealing, always-on-top across all workspaces, and never iconified.
+        if sys.platform.startswith("linux"):
+            flags = (
+                Qt.FramelessWindowHint
+                | Qt.WindowStaysOnTopHint
+                | Qt.ToolTip
+                | Qt.WindowDoesNotAcceptFocus
+            )
+        else:
+            flags = (
+                Qt.FramelessWindowHint
+                | Qt.WindowStaysOnTopHint
+                | Qt.Tool
+                | Qt.WindowDoesNotAcceptFocus
+            )
+        self.setWindowFlags(flags)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
 
@@ -109,13 +126,22 @@ class MainOverlayPanel(QWidget):
         layout.addLayout(top_row)
         layout.addWidget(self.transcript_label)
 
-        # --- Position (bottom-center by default, user-draggable) ---
-        screen = self.screen().availableGeometry() if self.screen() else None
-        self._screen_bottom = (screen.y() + screen.height()) if screen else 1080
-        self._x = (screen.x() + (screen.width() - PANEL_WIDTH) // 2) if screen else 0
+        # --- Position (bottom-center on primary screen; auto-tracks monitor changes!) ---
         self._height = MIN_HEIGHT
         self._target_height = MIN_HEIGHT
-        self._apply_height(MIN_HEIGHT)
+        self._screen_bottom = 1080
+        self._x = 0
+        self._sync_screen_geometry()
+
+        app_inst = QGuiApplication.instance()
+        if app_inst is not None:
+            app_inst.primaryScreenChanged.connect(self._on_screens_changed)
+            app_inst.screenAdded.connect(self._on_screens_changed)
+            app_inst.screenRemoved.connect(self._on_screens_changed)
+            primary = QGuiApplication.primaryScreen()
+            if primary is not None:
+                primary.availableGeometryChanged.connect(self._on_screens_changed)
+                primary.geometryChanged.connect(self._on_screens_changed)
 
         # --- Animations ---
         self._height_anim = QVariantAnimation(self)
@@ -188,7 +214,43 @@ class MainOverlayPanel(QWidget):
         p.setPen(QPen(border, 1.0))
         p.drawPath(path)
 
-    # --- Geometry & text ---
+    # --- Geometry & screen tracking ---
+
+    def _current_avail_geometry(self):
+        screen = QGuiApplication.primaryScreen() or self.screen()
+        return screen.availableGeometry() if screen is not None else None
+
+    def _sync_screen_geometry(self) -> None:
+        avail = self._current_avail_geometry()
+        if avail is not None:
+            self._screen_bottom = avail.y() + avail.height()
+            if not self._custom_pos:
+                self._x = avail.x() + (avail.width() - PANEL_WIDTH) // 2
+            else:
+                # Clamp user-dragged position inside the current monitor bounds
+                self._x = max(avail.x(), min(self._x, avail.x() + avail.width() - PANEL_WIDTH))
+                cur_y = max(avail.y(), min(self.y(), self._screen_bottom - self._height))
+                self.move(self._x, cur_y)
+        self._apply_height(self._height)
+
+    def _on_screens_changed(self, *_args) -> None:
+        primary = QGuiApplication.primaryScreen()
+        if primary is not None:
+            try:
+                primary.availableGeometryChanged.connect(
+                    self._on_screens_changed, Qt.UniqueConnection
+                )
+            except Exception:
+                pass
+        self._sync_screen_geometry()
+
+    def ensure_visible(self) -> None:
+        """Guarantee the capsule is un-minimized, centered on the current monitor, and visible."""
+        self._sync_screen_geometry()
+        self.setWindowState(Qt.WindowNoState)
+        if not self.isVisible():
+            self.show()
+        self.raise_()
 
     def _apply_height(self, height: int) -> None:
         self._height = height
@@ -260,6 +322,8 @@ class MainOverlayPanel(QWidget):
         show_viz = self._viz_enabled and status in ("listening", "agent")
         self.visualizer.setVisible(show_viz)
         self.dots.setVisible(status == "processing")
+        if status in ("listening", "agent", "processing"):
+            self.ensure_visible()
         self.update()
 
     def apply_settings(self, ui_cfg) -> None:
@@ -275,7 +339,7 @@ class MainOverlayPanel(QWidget):
         self._opacity_anim.stop()
         self._slide_anim.stop()
         if show:
-            self.show()
+            self.ensure_visible()
             self._slide_anim.setStartValue(18.0)
             self._slide_anim.setEndValue(0.0)
             self._slide_anim.start()

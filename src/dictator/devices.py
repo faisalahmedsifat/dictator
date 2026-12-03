@@ -257,9 +257,26 @@ def resolve(
                 if target in nd or nd in target:
                     return d, "preferred"
 
-    for d in inputs:
-        if d.is_default:
-            return d, "default" if not (preferred or preferred_source_name) else "fallback-default"
+    # System default (skip if muted when an unmuted alternative exists)
+    default_dev = next((d for d in inputs if d.is_default), None)
+    if default_dev is not None and not default_dev.muted:
+        return (
+            default_dev,
+            "default" if not (preferred or preferred_source_name) else "fallback-default",
+        )
+
+    # Smart auto-pick: prefer unmuted external mic (USB > Bluetooth > Built-in) over a muted default
+    bus_rank = {"usb": 0, "bluetooth": 1, "audio": 2, "built-in": 3}
+    unmuted = [d for d in inputs if not d.muted]
+    if unmuted:
+        unmuted.sort(key=lambda d: (bus_rank.get(d.bus, 9), not d.is_default, d.name.lower()))
+        return (
+            unmuted[0],
+            "auto-unmuted" if not (preferred or preferred_source_name) else "fallback-unmuted",
+        )
+
+    if default_dev is not None:
+        return default_dev, "default" if not (preferred or preferred_source_name) else "fallback-default"
 
     return inputs[0], "first" if not (preferred or preferred_source_name) else "fallback-first"
 
