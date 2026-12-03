@@ -19,6 +19,7 @@ from .audio import (
     clear_queue,
     fetch_audio,
     play_sound,
+    reset_audio_level,
     route_active_stream,
     set_sounds_enabled,
     start_stream,
@@ -38,6 +39,8 @@ from .agent import process_command
 from .ui import monitor
 
 ROUTING_DURATION = 4.0
+IDLE_CLOSE_GRACE_SEC = 1.5  # Keep mic warm briefly between back-to-back dictations
+PTT_TAIL_SEC = 0.18  # Drain 180 ms after F8 release so final syllables never clip
 
 DICTATION_KEYWORDS = ("dictat", "typing", "typ", "write this")
 AGENT_KEYWORDS = ("start agent", "co-pilot", "copilot", "lets talk", "let's talk")
@@ -65,6 +68,12 @@ wake_processor = None  # Lazy-loaded WakeWordListener when enabled
 audio_manager: AudioManager | None = None
 _pending_model_reload: str | None = None
 _model_reloading = False
+_state_wakeup = threading.Event()
+
+
+def _needs_open_mic() -> bool:
+    """True whenever the microphone stream must be actively capturing."""
+    return (current_state != State.IDLE) or config.wake_word.enabled or (not config.audio.on_demand)
 
 
 def notify(message: str) -> None:
@@ -115,9 +124,29 @@ class AudioManager:
         self.manager = DeviceManager(on_event=self.device_events.put)
         self._pending_device: AudioDevice | None = None
         self._pending_reopen: bool = False
+        self._idle_since: float | None = None
+
+    def refresh_resolved_device(self) -> AudioDevice | None:
+        """Resolve & advertise the active mic to tray/hotplug without opening the audio stream."""
+        self.manager.update_settings(
+            config.audio.preferred_device,
+            config.audio.preferred_source_name,
+            config.audio.fallback_enabled,
+            config.audio.auto_switch_back,
+        )
+        dev, reason = resolve(
+            config.audio.preferred_device or None,
+            config.audio.preferred_source_name or None,
+        )
+        if dev is not None:
+            self.manager.set_current(dev)
+            monitor.set_active_device(dev.id, dev.name)
+            print(f"[Audio] Standby mic: '{dev.name}' [{dev.backend}] ({reason})")
+        return dev
 
     def open(self, target_device: AudioDevice | None = None) -> bool:
-        self.close()
+        self.release_stream(quiet=True)
+        self._idle_since = None
         self.manager.update_settings(
             config.audio.preferred_device,
             config.audio.preferred_source_name,
@@ -160,6 +189,11 @@ class AudioManager:
 
     def switch_to(self, device: AudioDevice) -> bool:
         """Switch microphone immediately (zero-drop on PipeWire/PulseAudio)."""
+        if self.stream is None and not _needs_open_mic():
+            self.manager.set_current(device)
+            monitor.set_active_device(device.id, device.name)
+            print(f"[Audio] Standby mic switched -> '{device.name}'")
+            return True
         if (
             self.stream is not None
             and self.manager.current_device is not None
@@ -176,8 +210,10 @@ class AudioManager:
     def request_switch(self, device: AudioDevice | None = None) -> None:
         self._pending_device = device
         self._pending_reopen = True
+        _state_wakeup.set()
 
-    def close(self) -> None:
+    def release_stream(self, *, quiet: bool = False) -> None:
+        """Release the OS mic capture stream while keeping DeviceManager & tray state intact."""
         if self.stream is not None:
             try:
                 self.stream.stop()
@@ -186,7 +222,27 @@ class AudioManager:
                 pass
             self.stream = None
             self.stream_iterator = None
-            self.manager.set_current(None)
+            clear_queue()
+            reset_audio_level()
+            if not quiet:
+                print("[Audio] Released microphone (idle)")
+
+    def manage_idle_release(self) -> None:
+        """Close the mic stream after a brief grace period while idle in on-demand mode."""
+        if _needs_open_mic():
+            self._idle_since = None
+            return
+        if self.stream is not None:
+            if self._idle_since is None:
+                self._idle_since = time.monotonic()
+            elif (time.monotonic() - self._idle_since) >= IDLE_CLOSE_GRACE_SEC:
+                self.release_stream()
+                self._idle_since = None
+
+    def close(self) -> None:
+        self.release_stream(quiet=True)
+        self.manager.set_current(None)
+        self._idle_since = None
 
     def pump(self) -> None:
         while True:
@@ -237,7 +293,6 @@ def toggle_dictation() -> None:
         monitor.update_status("idle")
         monitor.update_text("Dictation Stopped")
         play_sound("exit")
-        force_reset()
     else:
         print("[Hotkey] Starting dictation")
         clear_queue()
@@ -246,6 +301,7 @@ def toggle_dictation() -> None:
         monitor.update_text("Listening...")
         play_sound("success")
         force_reset()
+    _state_wakeup.set()
 
 
 def toggle_agent() -> None:
@@ -260,7 +316,6 @@ def toggle_agent() -> None:
         monitor.update_status("idle")
         monitor.update_text("Agent Paused")
         play_sound("exit")
-        force_reset()
     else:
         print("[Hotkey] Starting agent")
         clear_queue()
@@ -269,6 +324,7 @@ def toggle_agent() -> None:
         monitor.update_text("Agent Listening...")
         play_sound("success")
         force_reset()
+    _state_wakeup.set()
 
 
 def start_push_to_talk() -> None:
@@ -281,6 +337,7 @@ def start_push_to_talk() -> None:
     monitor.update_status("listening")
     monitor.update_text("Hold & speak...")
     play_sound("wake")
+    _state_wakeup.set()
 
 
 def stop_push_to_talk() -> None:
@@ -289,6 +346,7 @@ def stop_push_to_talk() -> None:
         return
     print("[PTT] Released")
     current_state = State.IDLE
+    _state_wakeup.set()
 
 
 def toggle_ui() -> None:
@@ -329,7 +387,7 @@ def _inject_final(text: str) -> None:
 
 
 def handle_push_to_talk(stream_iterator) -> None:
-    """Capture audio while PTT key is held, then transcribe & paste once on release."""
+    """Capture audio while PTT key is held (+ brief tail drain), then transcribe & paste once."""
     chunks: list[np.ndarray] = []
     start_t = time.monotonic()
 
@@ -343,6 +401,15 @@ def handle_push_to_talk(stream_iterator) -> None:
             break
         if time.monotonic() - start_t > 30.0:
             break
+
+    # Brief post-release tail capture so fast F8 release never clips final syllables
+    if not exit_flag and chunks:
+        tail_until = time.monotonic() + PTT_TAIL_SEC
+        while time.monotonic() < tail_until and not exit_flag:
+            try:
+                chunks.append(next(stream_iterator).reshape(-1))
+            except StopIteration:
+                break
 
     if not chunks:
         monitor.update_status("idle")
@@ -713,6 +780,8 @@ def apply_config(new_cfg: cfg_mod.Config) -> None:
             audio_manager.request_switch(None)
         print(f"[Config] Audio updated (preferred: '{config.audio.preferred_device or 'System default'}')")
 
+    _state_wakeup.set()
+
 
 _instance_lock_fp = None
 
@@ -776,6 +845,7 @@ def run_daemon(
         global exit_flag
         exit_flag = True
         request_stop_loop()
+        _state_wakeup.set()
 
     signal.signal(signal.SIGTERM, _handle_sig)
     signal.signal(signal.SIGINT, _handle_sig)
@@ -861,19 +931,22 @@ def run_daemon(
     cfg_mod.watcher.on_change(apply_config)
     cfg_mod.watcher.start()
 
-    print("[Init] Starting 16 kHz audio stream...")
+    print("[Init] Initializing audio manager...")
     audio = AudioManager()
     audio_manager = audio
     audio.manager.start()
 
     try:
-        if not audio.open():
-            print("[Init] No mic yet — will keep retrying")
+        if _needs_open_mic():
+            if not audio.open():
+                print("[Init] No mic yet — will keep retrying")
+        else:
+            audio.refresh_resolved_device()
+            print("[Init] On-demand mic capture active (mic stays released while idle)")
 
         while not exit_flag:
             try:
                 audio.pump()
-                audio.ensure()
                 _pump_agent_results()
 
                 if _pending_model_reload and current_state == State.IDLE and not _model_reloading:
@@ -886,8 +959,17 @@ def run_daemon(
                         name="model-reload",
                     ).start()
 
-                if audio.stream_iterator is None:
-                    time.sleep(0.5)
+                if not _needs_open_mic():
+                    audio.manage_idle_release()
+                    if audio.stream is not None:
+                        clear_queue()
+                    _state_wakeup.wait(timeout=0.05)
+                    _state_wakeup.clear()
+                    continue
+
+                if not audio.ensure() or audio.stream_iterator is None:
+                    _state_wakeup.wait(timeout=0.35)
+                    _state_wakeup.clear()
                     continue
 
                 if current_state == State.IDLE:
@@ -904,9 +986,10 @@ def run_daemon(
                             current_state = State.DICTATING
                             force_reset()
                     else:
-                        # Keep queue drained with negligible CPU while idle
+                        # Always-on mode (on_demand=False): keep queue drained with negligible CPU
                         clear_queue()
-                        time.sleep(0.05)
+                        _state_wakeup.wait(timeout=0.05)
+                        _state_wakeup.clear()
 
                 elif current_state == State.ROUTING:
                     handle_routing(audio.stream_iterator)
@@ -922,8 +1005,9 @@ def run_daemon(
 
             except StopIteration:
                 print("[Error] Audio stream ended unexpectedly.")
-                audio.close()
-                time.sleep(1.0)
+                audio.release_stream()
+                _state_wakeup.wait(timeout=0.5)
+                _state_wakeup.clear()
 
     except KeyboardInterrupt:
         pass

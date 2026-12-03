@@ -794,6 +794,15 @@ class SettingsWindow(QWidget):
         )
         self.switch_back_row.toggled.connect(lambda _v: self._schedule_save(immediate=True))
 
+        self.on_demand_row = SettingToggleRow(
+            "Release microphone when idle",
+            "Closes the mic 1.5s after dictating — preserves Bluetooth stereo and turns off the OS mic indicator.",
+            checked=self.cfg.audio.on_demand,
+        )
+        self.on_demand_row.toggled.connect(lambda _v: self._schedule_save(immediate=True))
+
+        fb_lay.addWidget(self.on_demand_row)
+        fb_lay.addWidget(_divider())
         fb_lay.addWidget(self.fallback_row)
         fb_lay.addWidget(_divider())
         fb_lay.addWidget(self.switch_back_row)
@@ -1588,6 +1597,7 @@ class SettingsWindow(QWidget):
         self.cfg.audio.preferred_source_name = self._selected_source_id
         self.cfg.audio.fallback_enabled = self.fallback_row.isChecked()
         self.cfg.audio.auto_switch_back = self.switch_back_row.isChecked()
+        self.cfg.audio.on_demand = self.on_demand_row.isChecked()
 
         self.cfg.transcription.model = self._selected_model_id
         self.cfg.transcription.live_partial = self.partial_row.isChecked()

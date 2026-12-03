@@ -41,6 +41,7 @@ class AudioConfig:
     preferred_source_name: str = ""  # Exact OS source/device ID when available
     fallback_enabled: bool = True
     auto_switch_back: bool = True
+    on_demand: bool = True  # Release mic when idle (preserves BT A2DP & turns off mic indicator)
 
 
 @dataclass
