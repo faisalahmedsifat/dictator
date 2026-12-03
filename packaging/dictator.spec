@@ -31,6 +31,7 @@ hiddenimports = [
     "dictator.ui.monitor",
     "dictator.ui.main_panel",
     "dictator.ui.log_panel",
+    "dictator.ui.setup_wizard",
     "dictator.ui.widgets",
     "dictator.ui.theme",
     "dictator.ui.icons",
@@ -108,7 +109,7 @@ if sys.platform == "darwin":
         bundle_identifier="com.dictator.app",
         info_plist={
             "CFBundleDisplayName": "Dictator",
-            "CFBundleShortVersionString": "2.1.1",
+            "CFBundleShortVersionString": "2.2.0",
             "LSUIElement": True,
             "NSMicrophoneUsageDescription": "Dictator uses your microphone for 100% local offline speech-to-text dictation.",
             "NSAppleEventsUsageDescription": "Dictator needs permission to detect the active app and paste dictated text.",

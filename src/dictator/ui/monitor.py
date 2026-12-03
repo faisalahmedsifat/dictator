@@ -50,6 +50,8 @@ class OverlayMonitor:
         self._active_model_id: str = ""
         self._active_model_name: str = ""
         self._current_status: str = "idle"
+        self._show_overlay_on_start: bool = True
+        self._started: bool = False
 
         self._on_toggle_dictation: Callable[[], None] | None = None
         self._on_toggle_agent: Callable[[], None] | None = None
@@ -74,8 +76,31 @@ class OverlayMonitor:
 
     # --- public thread-safe API ---
 
-    def start(self) -> None:
+    def start(self, *, show_overlay: bool = True) -> None:
+        if self._started:
+            return
+        self._show_overlay_on_start = show_overlay
+        self._started = True
         self._thread.start()
+
+    def is_started(self) -> bool:
+        return self._started
+
+    def reveal_daemon_ui(self) -> None:
+        self._queue.put(("reveal_daemon_ui", None))
+
+    def run_first_run_setup(
+        self,
+        cfg,
+        *,
+        allow_service_handoff: bool = True,
+    ) -> tuple[bool, bool]:
+        """Run the First-Run Setup Studio modally on the Qt thread and wait for completion."""
+        done = threading.Event()
+        result: list[tuple[bool, bool]] = [(False, False)]
+        self._queue.put(("first_run_setup", (cfg, allow_service_handoff, done, result)))
+        done.wait()
+        return result[0]
 
     def stop(self) -> None:
         self._queue.put(("quit", None))
@@ -139,7 +164,10 @@ class OverlayMonitor:
         self.log_panel = LogOverlayPanel()
         self.log_panel.hide()
 
-        self._setup_tray()
+        if self._show_overlay_on_start:
+            self._setup_tray()
+        else:
+            self.main_panel.hide()
 
         timer = QTimer()
         timer.timeout.connect(self._drain_queue)
@@ -371,6 +399,25 @@ class OverlayMonitor:
                         log.hide_animated()
             elif kind == "open_settings":
                 self._show_settings(data if isinstance(data, int) else None)
+            elif kind == "first_run_setup":
+                cfg, allow_handoff, done_evt, result_box = data  # type: ignore[misc]
+                try:
+                    from .setup_wizard import SetupWizardDialog
+
+                    dlg = SetupWizardDialog(cfg=cfg, allow_service_handoff=allow_handoff)
+                    dlg.exec()
+                    result_box[0] = (dlg.completed, dlg.handed_off_to_service)
+                    dlg.deleteLater()
+                except Exception as exc:
+                    print(f"[Setup] Error in setup wizard: {exc}")
+                    result_box[0] = (False, False)
+                finally:
+                    done_evt.set()
+            elif kind == "reveal_daemon_ui":
+                if self._tray is None:
+                    self._setup_tray()
+                if main:
+                    main.ensure_visible()
             elif kind == "notify":
                 title, msg = data  # type: ignore[misc]
                 if self._tray is not None:

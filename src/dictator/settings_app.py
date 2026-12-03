@@ -1485,10 +1485,15 @@ class SettingsWindow(QWidget):
         diag_btn.setCursor(Qt.PointingHandCursor)
         diag_btn.clicked.connect(self._run_diagnostics)
 
+        wizard_btn = QPushButton("Setup Wizard")
+        wizard_btn.setCursor(Qt.PointingHandCursor)
+        wizard_btn.clicked.connect(self._launch_setup_wizard)
+
         btn_row.addWidget(self.restart_btn)
         btn_row.addWidget(stop_btn)
         btn_row.addWidget(repair_btn)
         btn_row.addWidget(diag_btn)
+        btn_row.addWidget(wizard_btn)
         btn_row.addStretch(1)
         s_lay.addLayout(btn_row)
 
@@ -1541,6 +1546,19 @@ class SettingsWindow(QWidget):
                 lines.append(f"       -> {r.hint}")
         self.diag_box.setPlainText("\n".join(lines))
         self.diag_box.show()
+
+    def _launch_setup_wizard(self) -> None:
+        from .ui.setup_wizard import SetupWizardDialog
+
+        dlg = SetupWizardDialog(cfg=cfg_mod.load(), allow_service_handoff=False, parent=self)
+        if dlg.exec() == dlg.DialogCode.Accepted and dlg.completed:
+            self.cfg = cfg_mod.load()
+            self._apply_theme(self.cfg.ui.theme, save=False)
+            self._refresh_service_status()
+            self._set_status_whisper("Setup updated")
+            if self._on_saved:
+                self._on_saved(self.cfg)
+        dlg.deleteLater()
 
     # -----------------------------------------------------------------------
     # Collect & Close

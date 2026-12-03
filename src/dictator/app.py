@@ -714,6 +714,44 @@ def apply_config(new_cfg: cfg_mod.Config) -> None:
         print(f"[Config] Audio updated (preferred: '{config.audio.preferred_device or 'System default'}')")
 
 
+_instance_lock_fp = None
+
+
+def _acquire_instance_lock() -> bool:
+    """Ensure only one Dictator daemon runs per user session."""
+    global _instance_lock_fp
+    try:
+        cfg_mod.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        lock_path = cfg_mod.DATA_DIR / "dictator.lock"
+        fp = open(lock_path, "a+")
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(fp.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fp.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fp.seek(0)
+        fp.truncate()
+        fp.write(str(os.getpid()))
+        fp.flush()
+        _instance_lock_fp = fp
+        return True
+    except OSError:
+        return False
+
+
+def _release_instance_lock() -> None:
+    global _instance_lock_fp
+    if _instance_lock_fp is not None:
+        try:
+            _instance_lock_fp.close()
+        except Exception:
+            pass
+        _instance_lock_fp = None
+
+
 def run_daemon(
     *,
     device_override: str | None = None,
@@ -745,6 +783,57 @@ def run_daemon(
     print("--- Dictator v2: Local Voice Dictation & Assistant ---")
     print(f"[Config] Path: {cfg_mod.CONFIG_PATH}")
 
+    # Zero-terminal first-run onboarding: when launched without config.toml,
+    # show the in-app Setup Studio (live mic check, model download, auto-start).
+    if not cfg_mod.CONFIG_PATH.exists():
+        print("[Setup] First launch detected — opening Setup Studio...")
+        monitor.start(show_overlay=False)
+        completed, handed_off = monitor.run_first_run_setup(config, allow_service_handoff=True)
+        if not completed:
+            print("[Setup] Setup cancelled.")
+            monitor.stop()
+            return
+        if handed_off:
+            print("[Setup] Background service started — handing off cleanly.")
+            monitor.stop()
+            return
+        config = cfg_mod.load()
+        if device_override is not None:
+            config.audio.preferred_device = device_override
+            config.audio.preferred_source_name = ""
+        if model_override is not None:
+            config.transcription.model = model_override
+        if no_partial:
+            config.transcription.live_partial = False
+        set_sounds_enabled(config.sounds.enabled)
+
+    # Single-instance guard: clicking Dictator in the app launcher while already
+    # running opens Settings instead of spawning duplicate tray icons/hotkeys.
+    if not _acquire_instance_lock():
+        print("[Dictator] Already running — opening Settings & Audio Studio...")
+        if monitor.is_started():
+            monitor.stop()
+        from .settings_app import main as settings_main
+
+        settings_main()
+        return
+
+    monitor.set_callbacks(
+        on_toggle_dictation=toggle_dictation,
+        on_toggle_agent=toggle_agent,
+        on_select_mic=_on_tray_select_mic,
+        on_select_model=_on_tray_select_model,
+        on_config_saved=apply_config,
+    )
+    if monitor.is_started():
+        monitor.reveal_daemon_ui()
+    else:
+        monitor.start()
+    monitor.apply_settings(config.ui)
+    target_spec = get_model_spec(config.transcription.model)
+    monitor.update_status("processing")
+    monitor.update_text(f"Loading {target_spec.name}...")
+
     spec = load_model(
         config.transcription.model,
         language=config.transcription.language,
@@ -757,15 +846,6 @@ def run_daemon(
     hotkey_listener.start()
     ptt_listener = _start_ptt_listener()
 
-    monitor.set_callbacks(
-        on_toggle_dictation=toggle_dictation,
-        on_toggle_agent=toggle_agent,
-        on_select_mic=_on_tray_select_mic,
-        on_select_model=_on_tray_select_model,
-        on_config_saved=apply_config,
-    )
-    monitor.start()
-    monitor.apply_settings(config.ui)
     monitor.set_active_model(spec.id, spec.name)
     monitor.update_text(
         f"Ready ({spec.name}) — {config.hotkeys.dictate}: Dictate | {config.hotkeys.push_to_talk}: Push-to-Talk"
@@ -868,4 +948,5 @@ def run_daemon(
             except Exception:
                 pass
         monitor.stop()
+        _release_instance_lock()
         os._exit(0)

@@ -113,6 +113,12 @@ def _cmd_service(args: argparse.Namespace) -> int:
 
 
 def _cmd_setup(args: argparse.Namespace) -> int:
+    if getattr(args, "gui", False):
+        from .ui.setup_wizard import run_setup_wizard
+
+        completed, _handed_off = run_setup_wizard(allow_service_handoff=True)
+        return 0 if completed else 1
+
     cfg = cfg_mod.load()
     if args.model:
         cfg.transcription.model = tr_mod.get_model_spec(args.model).id
@@ -188,6 +194,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_svc.set_defaults(func=_cmd_service)
 
     p_setup = sub.add_parser("setup", help="Download default model, write config, and install service")
+    p_setup.add_argument("--gui", action="store_true", help="Launch the visual First-Run Setup Studio")
     p_setup.add_argument("--model", type=str, default=None, help="Speech model ID to pre-download")
     p_setup.add_argument("--no-service", action="store_true", help="Skip systemd service installation")
     p_setup.set_defaults(func=_cmd_setup)
