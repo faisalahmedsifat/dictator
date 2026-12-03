@@ -2,7 +2,7 @@
 
 #define MyAppName "Dictator"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.2.2"
+  #define MyAppVersion "2.3.0"
 #endif
 #define MyAppPublisher "Dictator"
 #define MyAppURL "https://github.com/faisalahmedsifat/dictator"

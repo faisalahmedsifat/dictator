@@ -199,36 +199,57 @@ class ThinkingDots(QWidget):
 
 
 class VisualizerBar(QWidget):
-    """Compact 11-bar voice waveform embedded cleanly inside the floating capsule."""
+    """Fluid 60 fps 13-bar voice waveform modeled after Dynamic Island live audio."""
 
-    N_BARS = 11
+    N_BARS = 13
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setFixedSize(58, 18)
+        self.setFixedSize(70, 20)
         self._level = 0.0
-        self._t = 0
+        self._t = 0.0
         self._status_color = QColor(theme.SEMANTIC_OK)
         rng = random.Random(42)
-        # Symmetric bell envelope so center bars respond tallest like a real voice capsule
         mid_idx = (self.N_BARS - 1) / 2.0
+        # Smooth symmetric bell envelope: center bars surge tallest, outer bars taper softly
         self._profile = [
-            (0.45 + 0.55 * (1.0 - abs(i - mid_idx) / (mid_idx + 0.5))) * (0.85 + 0.25 * rng.random())
+            (0.32 + 0.68 * math.cos(((i - mid_idx) / (mid_idx + 1.0)) * (math.pi / 2.0)))
+            * (0.88 + 0.22 * rng.random())
             for i in range(self.N_BARS)
         ]
-        self._phase = [rng.random() * 2 * math.pi for _ in range(self.N_BARS)]
+        self._phase = [i * 0.62 + rng.random() * 0.4 for i in range(self.N_BARS)]
+        self._bars = [3.0] * self.N_BARS
 
         self._timer = QTimer(self)
-        self._timer.setInterval(33)
+        self._timer.setInterval(16)  # 60 fps fluid motion
         self._timer.timeout.connect(self._tick)
 
     def set_status_color(self, color_hex: str) -> None:
         self._status_color = QColor(color_hex)
 
+    def set_demo_level(self, level: float) -> None:
+        """Set a deterministic level for visual testing / previews."""
+        self._level = max(0.0, min(1.0, float(level)))
+        h = self.height()
+        for i in range(self.N_BARS):
+            wave = 0.68 + 0.32 * math.sin(1.4 + self._phase[i])
+            self._bars[i] = 3.2 + self._level * (h - 4.0) * self._profile[i] * wave
+        self.update()
+
     def _tick(self) -> None:
         target = audio.get_audio_level()
-        self._level += (target - self._level) * 0.35
-        self._t += 1
+        # Fast attack, smooth liquid release
+        coeff = 0.42 if target > self._level else 0.18
+        self._level += (target - self._level) * coeff
+        self._t += 0.14
+        h = self.height()
+        for i in range(self.N_BARS):
+            # Travelling sine wave so bars breathe organically while speaking
+            wave = 0.66 + 0.34 * math.sin(self._t * 1.35 + self._phase[i])
+            idle_floor = 3.0 + 1.2 * (0.5 + 0.5 * math.sin(self._t * 0.7 + self._phase[i])) * self._profile[i]
+            desired = idle_floor + self._level * (h - 5.0) * self._profile[i] * wave
+            b_coeff = 0.48 if desired > self._bars[i] else 0.24
+            self._bars[i] += (desired - self._bars[i]) * b_coeff
         self.update()
 
     def showEvent(self, event) -> None:
@@ -246,13 +267,13 @@ class VisualizerBar(QWidget):
         h = self.height()
         mid = h / 2.0
         slot_w = self.width() / self.N_BARS
-        bar_w = 2.6
+        bar_w = 2.8
 
         for i in range(self.N_BARS):
-            jitter = 0.72 + 0.28 * math.sin(self._t * 0.22 + self._phase[i])
-            bar_h = 3.0 + self._level * (h - 4.0) * self._profile[i] * jitter
+            bar_h = max(3.0, min(h - 2.0, self._bars[i]))
             x = i * slot_w + (slot_w - bar_w) / 2.0
             c = QColor(self._status_color)
-            c.setAlpha(220 if self._level > 0.03 else 130)
+            norm = (bar_h - 3.0) / max(1.0, h - 5.0)
+            c.setAlpha(int(135 + 115 * min(1.0, norm + 0.15)))
             p.setBrush(c)
             p.drawRoundedRect(QRectF(x, mid - bar_h / 2.0, bar_w, bar_h), bar_w / 2.0, bar_w / 2.0)
