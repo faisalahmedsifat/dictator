@@ -53,7 +53,7 @@ from .ui import icons, theme
 from .ui.widgets import ToggleSwitch
 
 # Primary 3 best-fit local models shown upfront; remaining 4 behind progressive disclosure
-_PRIMARY_MODEL_IDS = ("moonshine-small", "moonshine-medium", "parakeet-tdt-0.6b-v2")
+_PRIMARY_MODEL_IDS = ("moonshine-small", "moonshine-medium", "parakeet-tdt-0.6b-v3")
 
 # Dynamic stylesheet generated from theme.py palettes
 STYLESHEET = theme.build_settings_stylesheet()

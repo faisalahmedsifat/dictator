@@ -162,7 +162,7 @@ dictator-config                      # Open Settings & Audio Studio standalone
 dictator doctor                      # Verify display, mics, injection, model cache, and auto-start
 dictator devices                     # List detected physical microphones
 dictator models                      # List available & cached speech models
-dictator models download parakeet-tdt-0.6b-v2
+dictator models download parakeet-tdt-0.6b-v3
 dictator setup                       # Pre-download default model, save config, install service
 dictator service install|status|start|stop|restart|uninstall
 ```

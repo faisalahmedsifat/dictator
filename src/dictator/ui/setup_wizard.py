@@ -40,7 +40,7 @@ from ..settings_app import LevelMeterWidget, RadioDot
 from . import icons, theme
 from .widgets import ToggleSwitch
 
-_SETUP_MODEL_IDS = ("moonshine-small", "moonshine-medium", "parakeet-tdt-0.6b-v2")
+_SETUP_MODEL_IDS = ("moonshine-small", "moonshine-medium", "parakeet-tdt-0.6b-v3")
 
 
 class _SetupWorker(QThread):

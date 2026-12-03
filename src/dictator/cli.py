@@ -179,7 +179,7 @@ def build_parser() -> argparse.ArgumentParser:
     mod_sub = p_mod.add_subparsers(dest="models_action")
     mod_sub.add_parser("list", help="List available models")
     p_dl = mod_sub.add_parser("download", help="Download a model by ID")
-    p_dl.add_argument("model_id", help="Model ID (e.g. moonshine-small, parakeet-tdt-0.6b-v2)")
+    p_dl.add_argument("model_id", help="Model ID (e.g. moonshine-small, parakeet-tdt-0.6b-v3)")
     p_mod.set_defaults(func=_cmd_models)
 
     p_doc = sub.add_parser("doctor", help="Check system dependencies, mics, models, and service")
