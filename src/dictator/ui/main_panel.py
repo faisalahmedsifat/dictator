@@ -140,6 +140,8 @@ class MainOverlayPanel(QWidget):
 
         self._ui_enabled = True
         self._viz_enabled = True
+        self._auto_hide_idle = True
+        self._target_opacity = 0.92
         self._status = "idle"
         self._hovered = False
         self._raw_text = ""
@@ -285,7 +287,7 @@ class MainOverlayPanel(QWidget):
     def leaveEvent(self, event) -> None:
         self._hovered = False
         self._recompute_layout(animate=True)
-        if self._status == "idle" and self._raw_text:
+        if self._status == "idle" and (self._raw_text or self._auto_hide_idle):
             self._collapse_timer.start()
         super().leaveEvent(event)
 
@@ -446,13 +448,20 @@ class MainOverlayPanel(QWidget):
     def _collapse_to_idle_notch(self) -> None:
         if self._status == "idle" and not self._hovered:
             self._raw_text = ""
-            self._recompute_layout(animate=True)
+            if self._auto_hide_idle:
+                self._do_fade(False)
+            else:
+                self._recompute_layout(animate=True)
 
     def _recompute_layout(self, *, animate: bool = True) -> None:
         clean = self._raw_text
         active = self._status in ("listening", "agent", "processing")
         show_viz = self._viz_enabled and self._status in ("listening", "agent")
         show_dots = self._status == "processing"
+
+        # Hide redundant "Listening" word whenever live transcription text is visible
+        hide_pill_label = bool(clean) and self._status in ("listening", "agent")
+        self.pill.set_compact(hide_pill_label)
 
         self.visualizer.setVisible(show_viz)
         self.dots.setVisible(show_dots)
@@ -565,13 +574,14 @@ class MainOverlayPanel(QWidget):
         self._text_color = color
         self._recompute_layout(animate=True)
 
-        if self._status == "idle" and clean:
+        if self._status == "idle" and (clean or self._auto_hide_idle):
             if not self._hovered:
                 self._collapse_timer.start()
         else:
             self._collapse_timer.stop()
 
     def set_status(self, status: str) -> None:
+        prev_status = self._status
         self._status = status
         color_hex, _ = theme.STATUS.get(status, theme.STATUS["idle"])
         self.pill.set_status(status)
@@ -582,9 +592,14 @@ class MainOverlayPanel(QWidget):
             # Clear stale idle confirmation text when starting a fresh dictation
             if status in ("listening", "agent") and self._raw_text in ("Dictation Stopped", "Agent Paused", "No speech detected"):
                 self._raw_text = ""
-            self.ensure_visible()
-        elif status == "idle" and self._raw_text and not self._hovered:
-            self._collapse_timer.start()
+            if not self.isVisible() or self.windowOpacity() < 0.5:
+                self._do_fade(True)
+            else:
+                self.ensure_visible()
+        elif status == "idle":
+            if (self._raw_text or self._auto_hide_idle) and not self._hovered:
+                delay = COLLAPSE_DELAY_MS if self._raw_text else (1600 if prev_status == "idle" else 1400)
+                self._collapse_timer.start(delay)
 
         self._recompute_layout(animate=True)
 
@@ -592,8 +607,20 @@ class MainOverlayPanel(QWidget):
         theme.set_theme(getattr(ui_cfg, "theme", theme.DEFAULT_THEME_ID))
         self._ui_enabled = ui_cfg.animations
         self._viz_enabled = ui_cfg.visualizer
-        self.setWindowOpacity(ui_cfg.overlay_opacity)
+        self._target_opacity = float(ui_cfg.overlay_opacity)
+        prev_auto_hide = self._auto_hide_idle
+        self._auto_hide_idle = bool(getattr(ui_cfg, "auto_hide_idle", True))
+        if self.isVisible():
+            self.setWindowOpacity(self._target_opacity)
         self.settings_btn.setIcon(icons.svg_icon("settings", theme.TEXT_SECONDARY, 13))
+        if self._status == "idle":
+            if self._auto_hide_idle and not self._raw_text and not self._hovered:
+                if prev_auto_hide is False:
+                    self._do_fade(False)
+                else:
+                    self._collapse_timer.start(1800)
+            elif not self._auto_hide_idle and not self.isVisible():
+                self._do_fade(True)
         self.set_status(self._status)
         self.update()
 
@@ -605,7 +632,7 @@ class MainOverlayPanel(QWidget):
             self._y_spring.set_target(0.0, response=0.26, damping_ratio=0.82)
             self._start_springs()
             self._opacity_anim.setStartValue(0.0)
-            self._opacity_anim.setEndValue(1.0)
+            self._opacity_anim.setEndValue(self._target_opacity)
             self._opacity_anim.start()
         else:
             self._y_spring.set_target(-26.0, response=0.20, damping_ratio=0.96)
@@ -617,7 +644,7 @@ class MainOverlayPanel(QWidget):
     def _on_fade_finished(self) -> None:
         if self.windowOpacity() == 0.0:
             self.hide()
-            self.setWindowOpacity(1.0)
+            self.setWindowOpacity(self._target_opacity)
             self._y_spring.snap(0.0)
 
     def toggle(self) -> None:

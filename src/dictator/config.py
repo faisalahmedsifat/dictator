@@ -86,6 +86,7 @@ class UIConfig:
     animations: bool = True
     overlay_opacity: float = 0.92
     visualizer: bool = True
+    auto_hide_idle: bool = True  # Slide notch out of sight when idle; drops down on F9/F8/F10
 
 
 @dataclass

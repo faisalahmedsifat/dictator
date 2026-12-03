@@ -1405,15 +1405,21 @@ class SettingsWindow(QWidget):
         u_lay.setContentsMargins(16, 12, 16, 12)
         u_lay.setSpacing(10)
 
+        self.auto_hide_row = SettingToggleRow(
+            "Auto-hide notch when idle",
+            "Slides the Dynamic Island out of sight when idle and drops down automatically when you dictate.",
+            checked=self.cfg.ui.auto_hide_idle,
+        )
+        self.auto_hide_row.toggled.connect(lambda _v: self._schedule_save(immediate=True))
         self.anim_row = SettingToggleRow(
             "Smooth animations",
-            "Animate capsule resize and fade transitions.",
+            "Animate notch spring morphing and fade transitions.",
             checked=self.cfg.ui.animations,
         )
         self.anim_row.toggled.connect(lambda _v: self._schedule_save(immediate=True))
         self.viz_row = SettingToggleRow(
             "Live voice waveform",
-            "Show audio-reactive bars inside the capsule while listening.",
+            "Show audio-reactive bars inside the notch while listening.",
             checked=self.cfg.ui.visualizer,
         )
         self.viz_row.toggled.connect(lambda _v: self._schedule_save(immediate=True))
@@ -1424,6 +1430,8 @@ class SettingsWindow(QWidget):
         )
         self.sound_row.toggled.connect(lambda _v: self._schedule_save(immediate=True))
 
+        u_lay.addWidget(self.auto_hide_row)
+        u_lay.addWidget(_divider())
         u_lay.addWidget(self.anim_row)
         u_lay.addWidget(_divider())
         u_lay.addWidget(self.viz_row)
@@ -1619,6 +1627,7 @@ class SettingsWindow(QWidget):
             setattr(self.cfg.hotkeys, field_name, btn.hotkey())
 
         self.cfg.ui.theme = self._selected_theme_id
+        self.cfg.ui.auto_hide_idle = self.auto_hide_row.isChecked()
         self.cfg.ui.animations = self.anim_row.isChecked()
         self.cfg.ui.visualizer = self.viz_row.isChecked()
         self.cfg.ui.overlay_opacity = self.opacity_slider.value() / 100.0

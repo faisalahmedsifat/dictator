@@ -97,9 +97,10 @@ class StatusPill(QWidget):
         self._color = QColor(theme.STATUS["idle"][0])
         self._label = theme.STATUS["idle"][1]
         self._active = False
+        self._compact = False
         self._phase = 0.0
         self.setFixedHeight(22)
-        self.setMinimumWidth(72)
+        self.setMinimumWidth(16)
 
         self._anim = QVariantAnimation(self)
         self._anim.setStartValue(0.0)
@@ -112,6 +113,25 @@ class StatusPill(QWidget):
         self._phase = float(v)
         self.update()
 
+    def set_compact(self, compact: bool) -> None:
+        """Dot-only mode when live transcription is visible (saves horizontal space, zero redundancy)."""
+        if self._compact != compact:
+            self._compact = compact
+            self._update_width()
+            self.update()
+
+    def _update_width(self) -> None:
+        if self._compact:
+            self.setFixedWidth(18)
+        else:
+            font = self.font()
+            font.setPointSizeF(9.0)
+            font.setWeight(font.Weight.DemiBold)
+            from PySide6.QtGui import QFontMetrics
+
+            fm = QFontMetrics(font)
+            self.setFixedWidth(20 + fm.horizontalAdvance(self._label) + 8)
+
     def set_status(self, status: str) -> None:
         color_hex, label = theme.STATUS.get(status, theme.STATUS["idle"])
         self._color = QColor(color_hex)
@@ -123,8 +143,7 @@ class StatusPill(QWidget):
         else:
             self._anim.stop()
             self._phase = 0.0
-        fm = self.fontMetrics()
-        self.setFixedWidth(18 + fm.horizontalAdvance(self._label) + 4)
+        self._update_width()
         self.update()
 
     def paintEvent(self, event) -> None:
@@ -132,14 +151,14 @@ class StatusPill(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
 
         cy = self.height() / 2.0
-        cx = 7.0
+        cx = 7.5
         pulse = (0.5 + 0.5 * math.sin(self._phase * 2 * math.pi)) if self._active else 0.0
 
         # Subtle ring pulse only when actively listening/processing
         p.setPen(Qt.NoPen)
         if self._active:
             ring_c = QColor(self._color)
-            ring_c.setAlpha(int(80 * (1.0 - pulse * 0.6)))
+            ring_c.setAlpha(int(95 * (1.0 - pulse * 0.55)))
             p.setBrush(ring_c)
             r_outer = 4.5 + 3.0 * pulse
             p.drawEllipse(QPointF(cx, cy), r_outer, r_outer)
@@ -147,13 +166,14 @@ class StatusPill(QWidget):
         p.setBrush(self._color)
         p.drawEllipse(QPointF(cx, cy), 4.0, 4.0)
 
-        p.setPen(QColor(theme.TEXT if self._active else theme.TEXT_SECONDARY))
-        font = p.font()
-        font.setPointSizeF(9.0)
-        font.setWeight(font.Weight.DemiBold)
-        p.setFont(font)
-        fm = p.fontMetrics()
-        p.drawText(QPointF(cx + 9.0, cy + (fm.ascent() - fm.descent()) / 2.0), self._label)
+        if not self._compact:
+            p.setPen(QColor(theme.TEXT if self._active else theme.TEXT_SECONDARY))
+            font = p.font()
+            font.setPointSizeF(9.0)
+            font.setWeight(font.Weight.DemiBold)
+            p.setFont(font)
+            fm = p.fontMetrics()
+            p.drawText(QPointF(cx + 9.0, cy + (fm.ascent() - fm.descent()) / 2.0), self._label)
 
 
 class ThinkingDots(QWidget):
@@ -218,7 +238,7 @@ class VisualizerBar(QWidget):
             for i in range(self.N_BARS)
         ]
         self._phase = [i * 0.62 + rng.random() * 0.4 for i in range(self.N_BARS)]
-        self._bars = [3.0] * self.N_BARS
+        self._bars = [4.8] * self.N_BARS
 
         self._timer = QTimer(self)
         self._timer.setInterval(16)  # 60 fps fluid motion
@@ -233,7 +253,8 @@ class VisualizerBar(QWidget):
         h = self.height()
         for i in range(self.N_BARS):
             wave = 0.68 + 0.32 * math.sin(1.4 + self._phase[i])
-            self._bars[i] = 3.2 + self._level * (h - 4.0) * self._profile[i] * wave
+            floor = 4.4 + 2.4 * self._profile[i] * (0.65 + 0.35 * math.sin(0.8 + self._phase[i]))
+            self._bars[i] = floor + self._level * (h - floor - 1.5) * self._profile[i] * wave
         self.update()
 
     def _tick(self) -> None:
@@ -244,10 +265,10 @@ class VisualizerBar(QWidget):
         self._t += 0.14
         h = self.height()
         for i in range(self.N_BARS):
-            # Travelling sine wave so bars breathe organically while speaking
+            # Luminous resting wave between words + vivid surge while speaking
             wave = 0.66 + 0.34 * math.sin(self._t * 1.35 + self._phase[i])
-            idle_floor = 3.0 + 1.2 * (0.5 + 0.5 * math.sin(self._t * 0.7 + self._phase[i])) * self._profile[i]
-            desired = idle_floor + self._level * (h - 5.0) * self._profile[i] * wave
+            idle_floor = 4.4 + 2.6 * (0.5 + 0.5 * math.sin(self._t * 0.85 + self._phase[i])) * self._profile[i]
+            desired = idle_floor + self._level * (h - idle_floor - 1.5) * self._profile[i] * wave
             b_coeff = 0.48 if desired > self._bars[i] else 0.24
             self._bars[i] += (desired - self._bars[i]) * b_coeff
         self.update()
@@ -270,10 +291,10 @@ class VisualizerBar(QWidget):
         bar_w = 2.8
 
         for i in range(self.N_BARS):
-            bar_h = max(3.0, min(h - 2.0, self._bars[i]))
+            bar_h = max(4.2, min(h - 1.5, self._bars[i]))
             x = i * slot_w + (slot_w - bar_w) / 2.0
             c = QColor(self._status_color)
-            norm = (bar_h - 3.0) / max(1.0, h - 5.0)
-            c.setAlpha(int(135 + 115 * min(1.0, norm + 0.15)))
+            norm = (bar_h - 4.2) / max(1.0, h - 5.7)
+            c.setAlpha(int(190 + 65 * min(1.0, norm + 0.15)))
             p.setBrush(c)
             p.drawRoundedRect(QRectF(x, mid - bar_h / 2.0, bar_w, bar_h), bar_w / 2.0, bar_w / 2.0)
