@@ -108,7 +108,7 @@ if sys.platform == "darwin":
         bundle_identifier="com.dictator.app",
         info_plist={
             "CFBundleDisplayName": "Dictator",
-            "CFBundleShortVersionString": "2.1.0",
+            "CFBundleShortVersionString": "2.1.1",
             "LSUIElement": True,
             "NSMicrophoneUsageDescription": "Dictator uses your microphone for 100% local offline speech-to-text dictation.",
             "NSAppleEventsUsageDescription": "Dictator needs permission to detect the active app and paste dictated text.",

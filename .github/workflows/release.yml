@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - os_label: linux-x86_64
-            runner: ubuntu-24.04
+            runner: ubuntu-22.04
           - os_label: macos-arm64
             runner: macos-15
           - os_label: windows-x86_64
@@ -34,7 +34,7 @@ jobs:
           if [[ "${GITHUB_REF_NAME}" == v* ]]; then
             echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
           else
-            echo "version=2.1.0" >> "$GITHUB_OUTPUT"
+            echo "version=2.1.1" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Install uv
@@ -55,7 +55,11 @@ jobs:
       - name: Install dependencies & PyInstaller
         shell: bash
         run: |
-          uv venv --clear --python 3.12 .venv
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            uv venv --clear --python 3.12 --python-preference only-managed .venv
+          else
+            uv venv --clear --python 3.12 .venv
+          fi
           if [ "${{ runner.os }}" = "Windows" ]; then
             uv pip install --python .venv/Scripts/python.exe -e ".[packaging]"
           else
@@ -70,6 +74,35 @@ jobs:
           else
             .venv/bin/pyinstaller --clean --noconfirm packaging/dictator.spec
           fi
+
+      - name: Smoke-test & verify Linux glibc compatibility (<= 2.35)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          ./dist/Dictator/dictator --version
+          python3 - <<'PY'
+          import os, re, subprocess, sys
+          root = "dist/Dictator"
+          bad = []
+          for dp, _, files in os.walk(root):
+              for f in files:
+                  if f == "dictator" or ".so" in f:
+                      p = os.path.join(dp, f)
+                      try:
+                          out = subprocess.check_output(["readelf", "-V", p], stderr=subprocess.DEVNULL, text=True)
+                      except Exception:
+                          continue
+                      vers = set(re.findall(r"GLIBC_(\d+\.\d+)", out))
+                      high = sorted(v for v in vers if tuple(map(int, v.split("."))) > (2, 35))
+                      if high:
+                          bad.append((os.path.relpath(p, root), high))
+          if bad:
+              print("ERROR: Found binaries requiring GLIBC > 2.35:")
+              for rel, high in sorted(bad):
+                  print(f"  {rel}: {high}")
+              sys.exit(1)
+          print("OK: All bundled Linux binaries are compatible with GLIBC <= 2.35 (Ubuntu/Pop!_OS 22.04+)")
+          PY
 
       - name: Package Linux (.tar.gz + .deb for Ubuntu/Pop!_OS/Debian)
         if: runner.os == 'Linux'
@@ -96,7 +129,8 @@ jobs:
 
           printf '[Desktop Entry]\nType=Application\nName=Dictator Settings\nComment=Configure Dictator microphones, speech models, and shortcuts\nExec=/usr/bin/dictator-config\nIcon=audio-input-microphone\nTerminal=false\nCategories=AudioVideo;Utility;Settings;\n' > "$DEB_ROOT/usr/share/applications/dictator-config.desktop"
 
-          printf 'Package: dictator\nVersion: %s\nSection: sound\nPriority: optional\nArchitecture: amd64\nDepends: xdotool, xclip, libportaudio2, libxcb-cursor0, libxcb-xinerama0, libxkbcommon-x11-0\nMaintainer: Faisal Ahmed Sifat <https://github.com/faisalahmedsifat/dictator>\nDescription: Local, privacy-first voice dictation and assistant for Linux\n Offline speech-to-text powered by Moonshine v2, NVIDIA Parakeet TDT INT8,\n and Faster-Whisper with PipeWire/PulseAudio audio studio.\n' "$VER" > "$DEB_ROOT/DEBIAN/control"
+          INSTALLED_KB=$(du -sk "$DEB_ROOT" | cut -f1)
+          printf 'Package: dictator\nVersion: %s\nSection: sound\nPriority: optional\nArchitecture: amd64\nInstalled-Size: %s\nDepends: xdotool, xclip, libportaudio2, libpulse0, libxcb-cursor0, libxcb-xinerama0, libxkbcommon-x11-0\nMaintainer: Faisal Ahmed Sifat <https://github.com/faisalahmedsifat/dictator>\nDescription: Local, privacy-first voice dictation and assistant for Linux\n Offline speech-to-text powered by Moonshine v2, NVIDIA Parakeet TDT INT8,\n and Faster-Whisper with PipeWire/PulseAudio audio studio.\n' "$VER" "$INSTALLED_KB" > "$DEB_ROOT/DEBIAN/control"
 
           dpkg-deb --build "$DEB_ROOT" "release/dictator_${VER}_amd64.deb"
 

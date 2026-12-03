@@ -1,6 +1,6 @@
 [project]
 name = "dictator"
-version = "2.1.0"
+version = "2.1.1"
 description = "Cross-platform, local, privacy-first voice dictation and assistant for Linux, macOS, and Windows"
 readme = "README.md"
 license = "MIT"

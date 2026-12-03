@@ -57,10 +57,10 @@ Download a prebuilt installer directly from the **[Latest GitHub Release](https:
 ### Linux (Ubuntu / Pop!_OS / Debian / Fedora / Arch)
 
 #### Option A — Direct `.deb` Package (Ubuntu / Pop!_OS / Debian)
-1. Download `dictator_2.1.0_amd64.deb` from **[GitHub Releases](https://github.com/faisalahmedsifat/dictator/releases/latest)**.
+1. Download `dictator_2.1.1_amd64.deb` from **[GitHub Releases](https://github.com/faisalahmedsifat/dictator/releases/latest)**.
 2. Install (automatically pulls `xdotool`, `xclip`, `libportaudio2`, and Qt libraries):
    ```bash
-   sudo apt install ./dictator_2.1.0_amd64.deb
+   sudo apt install ./dictator_2.1.1_amd64.deb
    ```
 3. Run first-time setup (caches the default model & enables background auto-start):
    ```bash
@@ -83,7 +83,7 @@ curl -fsSL https://raw.githubusercontent.com/faisalahmedsifat/dictator/main/inst
 ### macOS (Apple Silicon / Intel)
 
 #### Option A — Native `.dmg` App Bundle (Apple Silicon)
-1. Download `Dictator-2.1.0-macos-arm64.dmg` from **[GitHub Releases](https://github.com/faisalahmedsifat/dictator/releases/latest)**.
+1. Download `Dictator-2.1.1-macos-arm64.dmg` from **[GitHub Releases](https://github.com/faisalahmedsifat/dictator/releases/latest)**.
 2. Open the `.dmg` and drag **Dictator.app** into **Applications**.
 3. On first launch, if macOS warns about an unidentified developer, right-click **Dictator.app → Open** (or run `xattr -dr com.apple.quarantine /Applications/Dictator.app`).
 4. Grant **Microphone** and **Accessibility** permissions under *System Settings → Privacy & Security*.
@@ -100,7 +100,7 @@ Grant **Microphone** and **Accessibility** permissions when macOS prompts, and D
 ### Windows (10 / 11, 64-bit)
 
 #### Option A — Direct Windows Installer (`.exe`)
-1. Download `DictatorSetup-2.1.0-windows-x64.exe` (or the portable `.zip`) from **[GitHub Releases](https://github.com/faisalahmedsifat/dictator/releases/latest)**.
+1. Download `DictatorSetup-2.1.1-windows-x64.exe` (or the portable `.zip`) from **[GitHub Releases](https://github.com/faisalahmedsifat/dictator/releases/latest)**.
 2. Run the installer (no admin privileges required). If SmartScreen prompts, click **More info → Run anyway**.
 3. Dictator launches directly into the system tray — click the tray icon or press **`Ctrl+Alt+,`** to pick your mic, model, and theme.
 
