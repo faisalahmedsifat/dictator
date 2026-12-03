@@ -2,11 +2,11 @@
 """PyInstaller spec for packaging Dictator as a native desktop app on Linux, macOS, and Windows.
 
 Build command:
-    pyinstaller --clean packaging/dictator.spec
+    pyinstaller --clean --noconfirm packaging/dictator.spec
 """
 import sys
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_all, collect_dynamic_libs
+from PyInstaller.utils.hooks import collect_all
 
 ROOT = Path(SPECPATH).resolve().parent
 ENTRY = ROOT / "dictate.py"
@@ -39,7 +39,16 @@ hiddenimports = [
     "PySide6.QtXml",
 ]
 
-for pkg in ("moonshine_voice", "onnx_asr", "faster_whisper", "ctranslate2", "sounddevice", "onnxruntime"):
+for pkg in (
+    "moonshine_voice",
+    "onnx_asr",
+    "faster_whisper",
+    "ctranslate2",
+    "sounddevice",
+    "_sounddevice_data",
+    "onnxruntime",
+    "platformdirs",
+):
     try:
         d, b, h = collect_all(pkg)
         datas += d
@@ -80,7 +89,7 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    console=False,  # Windowed desktop app with system tray & embedded Settings
+    console=False,
 )
 
 coll = COLLECT(
@@ -100,7 +109,7 @@ if sys.platform == "darwin":
         info_plist={
             "CFBundleDisplayName": "Dictator",
             "CFBundleShortVersionString": "2.1.0",
-            "LSUIElement": True,  # Menu bar app without cluttering Dock
+            "LSUIElement": True,
             "NSMicrophoneUsageDescription": "Dictator uses your microphone for 100% local offline speech-to-text dictation.",
             "NSAppleEventsUsageDescription": "Dictator needs permission to detect the active app and paste dictated text.",
         },

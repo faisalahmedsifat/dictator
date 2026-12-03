@@ -27,6 +27,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Determine release version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_NAME}" == v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=2.1.0" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Install uv
         uses: astral-sh/setup-uv@v5
         with:
@@ -43,9 +53,14 @@ jobs:
         run: brew install portaudio
 
       - name: Install dependencies & PyInstaller
+        shell: bash
         run: |
           uv venv --python 3.12 .venv
-          uv pip install --python .venv/bin/python -e ".[packaging]" || uv pip install --python .venv/Scripts/python.exe -e ".[packaging]"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            uv pip install --python .venv/Scripts/python.exe -e ".[packaging]"
+          else
+            uv pip install --python .venv/bin/python -e ".[packaging]"
+          fi
 
       - name: Build native app bundle
         shell: bash
@@ -56,24 +71,58 @@ jobs:
             .venv/bin/pyinstaller --clean --noconfirm packaging/dictator.spec
           fi
 
-      - name: Package Linux archive
+      - name: Package Linux (.tar.gz + .deb for Ubuntu/Pop!_OS/Debian)
         if: runner.os == 'Linux'
+        shell: bash
         run: |
+          VER="${{ steps.ver.outputs.version }}"
           mkdir -p release
-          tar -czf release/Dictator-linux-x86_64.tar.gz -C dist Dictator
+          tar -czf "release/Dictator-${VER}-linux-x86_64.tar.gz" -C dist Dictator
 
-      - name: Package macOS DMG
+          # Build clean .deb package
+          DEB_ROOT="build/deb/dictator_${VER}_amd64"
+          mkdir -p "$DEB_ROOT/DEBIAN" \
+                   "$DEB_ROOT/opt/dictator" \
+                   "$DEB_ROOT/usr/bin" \
+                   "$DEB_ROOT/usr/share/applications"
+
+          cp -a dist/Dictator/. "$DEB_ROOT/opt/dictator/"
+
+          printf '#!/bin/sh\nexec /opt/dictator/dictator "$@"\n' > "$DEB_ROOT/usr/bin/dictator"
+          printf '#!/bin/sh\nexec /opt/dictator/dictator settings "$@"\n' > "$DEB_ROOT/usr/bin/dictator-config"
+          chmod 755 "$DEB_ROOT/usr/bin/dictator" "$DEB_ROOT/usr/bin/dictator-config"
+
+          printf '[Desktop Entry]\nType=Application\nName=Dictator\nComment=Local offline voice dictation and assistant\nExec=/usr/bin/dictator run\nIcon=audio-input-microphone\nTerminal=false\nCategories=AudioVideo;Utility;\n' > "$DEB_ROOT/usr/share/applications/dictator.desktop"
+
+          printf '[Desktop Entry]\nType=Application\nName=Dictator Settings\nComment=Configure Dictator microphones, speech models, and shortcuts\nExec=/usr/bin/dictator-config\nIcon=audio-input-microphone\nTerminal=false\nCategories=AudioVideo;Utility;Settings;\n' > "$DEB_ROOT/usr/share/applications/dictator-config.desktop"
+
+          printf 'Package: dictator\nVersion: %s\nSection: sound\nPriority: optional\nArchitecture: amd64\nDepends: xdotool, xclip, libportaudio2, libxcb-cursor0, libxcb-xinerama0, libxkbcommon-x11-0\nMaintainer: Faisal Ahmed Sifat <https://github.com/faisalahmedsifat/dictator>\nDescription: Local, privacy-first voice dictation and assistant for Linux\n Offline speech-to-text powered by Moonshine v2, NVIDIA Parakeet TDT INT8,\n and Faster-Whisper with PipeWire/PulseAudio audio studio.\n' "$VER" > "$DEB_ROOT/DEBIAN/control"
+
+          dpkg-deb --build "$DEB_ROOT" "release/dictator_${VER}_amd64.deb"
+
+      - name: Package macOS DMG (with Applications drag link)
         if: runner.os == 'macOS'
+        shell: bash
         run: |
-          mkdir -p release
-          hdiutil create -volname "Dictator" -srcfolder dist/Dictator.app -ov -format UDZO release/Dictator-macos-arm64.dmg
+          VER="${{ steps.ver.outputs.version }}"
+          mkdir -p release build/dmg
+          cp -R dist/Dictator.app build/dmg/
+          ln -s /Applications build/dmg/Applications
+          hdiutil create -volname "Dictator" -srcfolder build/dmg -ov -format UDZO "release/Dictator-${VER}-macos-arm64.dmg"
 
-      - name: Package Windows ZIP
+      - name: Package Windows Installer (.exe) & Portable ZIP
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $Ver = "${{ steps.ver.outputs.version }}"
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          Compress-Archive -Path dist\Dictator\* -DestinationPath release\Dictator-windows-x86_64.zip
+          Compress-Archive -Path dist\Dictator\* -DestinationPath "release\Dictator-$Ver-windows-x86_64-portable.zip"
+          $Iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (Test-Path $Iscc) {
+            & $Iscc "/DMyAppVersion=$Ver" packaging\dictator.iss
+          } else {
+            Write-Warning "Inno Setup not found; skipping .exe installer"
+          }
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -96,3 +145,4 @@ jobs:
         with:
           files: artifacts/*
           generate_release_notes: true
+          make_latest: true

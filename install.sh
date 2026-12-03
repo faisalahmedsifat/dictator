@@ -1,13 +1,30 @@
 #!/bin/bash
-# Universal Dictator Installer for Linux & macOS (uv-powered)
+# Universal Dictator Installer for Linux & macOS (supports both local clone and `curl ... | bash`)
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR"
-
-OS="$(uname -s)"
-VENV_DIR="$SCRIPT_DIR/.venv"
+REPO_URL="${DICTATOR_REPO_URL:-https://github.com/faisalahmedsifat/dictator.git}"
+INSTALL_DIR="${DICTATOR_HOME:-$HOME/.local/share/dictator/app}"
 MODEL="${DICTATOR_MODEL:-moonshine-small}"
+OS="$(uname -s)"
+
+# If executed from inside a local git checkout (has pyproject.toml), install in place;
+# otherwise (e.g., `curl -fsSL ... | bash`) clone/update cleanly into ~/.local/share/dictator/app
+SCRIPT_SOURCE="${BASH_SOURCE[0]:-}"
+if [ -n "$SCRIPT_SOURCE" ] && [ -f "$(cd "$(dirname "$SCRIPT_SOURCE")" && pwd)/pyproject.toml" ]; then
+    APP_DIR="$(cd "$(dirname "$SCRIPT_SOURCE")" && pwd)"
+else
+    echo "Installing Dictator into $INSTALL_DIR..."
+    mkdir -p "$(dirname "$INSTALL_DIR")"
+    if [ -d "$INSTALL_DIR/.git" ]; then
+        git -C "$INSTALL_DIR" pull --ff-only
+    else
+        git clone --depth 1 "$REPO_URL" "$INSTALL_DIR"
+    fi
+    APP_DIR="$INSTALL_DIR"
+fi
+
+cd "$APP_DIR"
+VENV_DIR="$APP_DIR/.venv"
 
 echo "========================================="
 echo " Dictator v2.1 Installer ($OS)"
@@ -65,7 +82,7 @@ else
     echo "  Reusing existing virtual environment."
 fi
 
-uv pip install --python "$VENV_DIR/bin/python" -e "$SCRIPT_DIR"
+uv pip install --python "$VENV_DIR/bin/python" -e "$APP_DIR"
 uv pip install --python "$VENV_DIR/bin/python" openwakeword --no-deps || true
 
 mkdir -p "$HOME/.local/bin"
@@ -88,7 +105,7 @@ echo "========================================="
 echo " Dictator v2.1 Installed!"
 echo "========================================="
 echo ""
-echo "  Open Settings:      Click tray icon, hover overlay gear, or press Ctrl+Alt+,"
+echo "  Open Settings:      Click tray icon, capsule gear, or press Ctrl+Alt+,"
 echo "  CLI Settings:       dictator-config"
 echo "  Health check:       dictator doctor"
 echo "  List microphones:   dictator devices"

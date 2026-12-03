@@ -1,12 +1,27 @@
-# Dictator v2.1 Windows Installer (PowerShell, uv-powered)
-# Usage: .\install.ps1  (or: irm https://raw.githubusercontent.com/faisalahmedsifat/dictator/main/install.ps1 | iex)
+# Dictator v2.1 Windows Installer (supports both local clone and `irm ... | iex`)
 $ErrorActionPreference = "Stop"
 
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location $ScriptDir
-
-$VenvDir = Join-Path $ScriptDir ".venv"
+$RepoUrl = if ($env:DICTATOR_REPO_URL) { $env:DICTATOR_REPO_URL } else { "https://github.com/faisalahmedsifat/dictator.git" }
+$InstallDir = if ($env:DICTATOR_HOME) { $env:DICTATOR_HOME } else { Join-Path $env:LOCALAPPDATA "Dictator\app" }
 $Model = if ($env:DICTATOR_MODEL) { $env:DICTATOR_MODEL } else { "moonshine-small" }
+
+# Detect local repo execution vs remote `irm ... | iex`
+$ScriptPath = $MyInvocation.MyCommand.Path
+if ($ScriptPath -and (Test-Path (Join-Path (Split-Path -Parent $ScriptPath) "pyproject.toml"))) {
+    $AppDir = Split-Path -Parent $ScriptPath
+} else {
+    Write-Host "Installing Dictator into $InstallDir..." -ForegroundColor Cyan
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $InstallDir) | Out-Null
+    if (Test-Path (Join-Path $InstallDir ".git")) {
+        git -C $InstallDir pull --ff-only
+    } else {
+        git clone --depth 1 $RepoUrl $InstallDir
+    }
+    $AppDir = $InstallDir
+}
+
+Set-Location $AppDir
+$VenvDir = Join-Path $AppDir ".venv"
 
 Write-Host "=========================================" -ForegroundColor Cyan
 Write-Host " Dictator v2.1 Windows Installer" -ForegroundColor Cyan
@@ -33,7 +48,7 @@ $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
 $DictatorExe = Join-Path $VenvDir "Scripts\dictator.exe"
 $ConfigExe = Join-Path $VenvDir "Scripts\dictator-config.exe"
 
-uv pip install --python $VenvPython -e $ScriptDir
+uv pip install --python $VenvPython -e $AppDir
 uv pip install --python $VenvPython openwakeword --no-deps
 
 # 3. Download default speech model
@@ -49,13 +64,13 @@ $WshShell = New-Object -ComObject WScript.Shell
 $AppShortcut = $WshShell.CreateShortcut((Join-Path $StartMenu "Dictator.lnk"))
 $AppShortcut.TargetPath = $DictatorExe
 $AppShortcut.Arguments = "run"
-$AppShortcut.WorkingDirectory = $ScriptDir
+$AppShortcut.WorkingDirectory = $AppDir
 $AppShortcut.WindowStyle = 7
 $AppShortcut.Save()
 
 $CfgShortcut = $WshShell.CreateShortcut((Join-Path $StartMenu "Dictator Settings.lnk"))
 $CfgShortcut.TargetPath = $ConfigExe
-$CfgShortcut.WorkingDirectory = $ScriptDir
+$CfgShortcut.WorkingDirectory = $AppDir
 $CfgShortcut.Save()
 
 & $DictatorExe service install
@@ -63,5 +78,5 @@ $CfgShortcut.Save()
 Write-Host "`n=========================================" -ForegroundColor Green
 Write-Host " Dictator v2.1 Installed on Windows!" -ForegroundColor Green
 Write-Host "=========================================" -ForegroundColor Green
-Write-Host "  Open Settings:  Click tray icon, press Ctrl+Alt+,, or search 'Dictator Settings' in Start Menu"
+Write-Host "  Open Settings:  Click tray icon, capsule gear, or press Ctrl+Alt+,"
 Write-Host "  Hotkeys:        F9 / Ctrl+Space (Dictate) | F8 hold (Push-to-Talk) | F10 (Agent)"

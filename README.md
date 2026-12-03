@@ -12,6 +12,7 @@ Local, privacy-first voice dictation and desktop assistant for **Linux, macOS, a
   - Open instantaneously from the **System Tray icon** (left-click or right-click → *Open Settings & Audio Devices...*), the **hover gear button** on the floating overlay, or **`Ctrl+Alt+,`** from any window.
   - Lists **real physical microphones only** (PipeWire/PulseAudio on Linux, CoreAudio on macOS, deduplicated WASAPI on Windows).
   - Live 30 fps VU input level meter with peak hold, live input gain & mute controls (Linux PipeWire/PulseAudio), and a **3-second Mic + Transcription Test**.
+  - **3 Curated Studio Color Themes** (*Studio Amber*, *Braun Vermilion*, *Noir Ivory*) with live switching across Settings, floating capsule, Agent Log, and tray icon.
   - **System Tray Quick Switchers** for both **Microphone** and **Speech Model**.
 - **Clean Cross-Platform Text Injection**:
   - Instant clipboard paste with terminal awareness (`Ctrl+Shift+V` in terminals, `Ctrl+V` / `Cmd+V` elsewhere) and automatic clipboard restore.
@@ -49,44 +50,78 @@ Measured on a 4-core laptop CPU (**Intel Core i7-10510U**, AVX2, 16 GB RAM, no G
 
 ## Installation
 
-### Linux & macOS (One-Command `uv` Install)
+Download a prebuilt installer directly from the **[Latest GitHub Release](https://github.com/faisalahmedsifat/dictator/releases/latest)**, or run the one-line installer for your operating system.
+
+---
+
+### Linux (Ubuntu / Pop!_OS / Debian / Fedora / Arch)
+
+#### Option A — Direct `.deb` Package (Ubuntu / Pop!_OS / Debian)
+1. Download `dictator_2.1.0_amd64.deb` from **[GitHub Releases](https://github.com/faisalahmedsifat/dictator/releases/latest)**.
+2. Install (automatically pulls `xdotool`, `xclip`, `libportaudio2`, and Qt libraries):
+   ```bash
+   sudo apt install ./dictator_2.1.0_amd64.deb
+   ```
+3. Run first-time setup (caches the default model & enables background auto-start):
+   ```bash
+   dictator setup
+   ```
+
+#### Option B — One-Line Installer (All Linux Distros)
+First install system audio/X11 tools if not already present:
+- **Ubuntu / Pop!_OS / Debian:** `sudo apt install xdotool xclip libportaudio2 libxcb-cursor0 libxcb-xinerama0 libxkbcommon-x11-0`
+- **Fedora:** `sudo dnf install xdotool xclip portaudio`
+- **Arch:** `sudo pacman -S xdotool xclip portaudio`
+
+Then run:
+```bash
+curl -fsSL https://raw.githubusercontent.com/faisalahmedsifat/dictator/main/install.sh | bash
+```
+
+---
+
+### macOS (Apple Silicon / Intel)
+
+#### Option A — Native `.dmg` App Bundle (Apple Silicon)
+1. Download `Dictator-2.1.0-macos-arm64.dmg` from **[GitHub Releases](https://github.com/faisalahmedsifat/dictator/releases/latest)**.
+2. Open the `.dmg` and drag **Dictator.app** into **Applications**.
+3. On first launch, if macOS warns about an unidentified developer, right-click **Dictator.app → Open** (or run `xattr -dr com.apple.quarantine /Applications/Dictator.app`).
+4. Grant **Microphone** and **Accessibility** permissions under *System Settings → Privacy & Security*.
+
+#### Option B — One-Line Installer (Apple Silicon & Intel)
+```bash
+brew install portaudio
+curl -fsSL https://raw.githubusercontent.com/faisalahmedsifat/dictator/main/install.sh | bash
+```
+Grant **Microphone** and **Accessibility** permissions when macOS prompts, and Dictator will run as a menu-bar app with LaunchAgent auto-start.
+
+---
+
+### Windows (10 / 11, 64-bit)
+
+#### Option A — Direct Windows Installer (`.exe`)
+1. Download `DictatorSetup-2.1.0-windows-x64.exe` (or the portable `.zip`) from **[GitHub Releases](https://github.com/faisalahmedsifat/dictator/releases/latest)**.
+2. Run the installer (no admin privileges required). If SmartScreen prompts, click **More info → Run anyway**.
+3. Dictator launches directly into the system tray — click the tray icon or press **`Ctrl+Alt+,`** to pick your mic, model, and theme.
+
+#### Option B — One-Line PowerShell Installer
+Open **PowerShell** and run:
+```powershell
+irm https://raw.githubusercontent.com/faisalahmedsifat/dictator/main/install.ps1 | iex
+```
+Automatically provisions Python 3.12 via `uv`, creates Start Menu shortcuts (`Dictator` & `Dictator Settings`), caches Moonshine v2 Small, and enables Windows Startup.
+
+---
+
+### Install via `uv` Tool (Developers, Any OS)
 
 ```bash
-git clone https://github.com/faisalahmedsifat/dictator.git
-cd dictator
-./install.sh
+uv tool install --python 3.12 git+https://github.com/faisalahmedsifat/dictator.git
+dictator setup
 ```
 
-`install.sh` automatically installs [`uv`](https://docs.astral.sh/uv/) if missing, provisions Python 3.12+ cleanly (even on Ubuntu/Pop!_OS 22.04), links `dictator` and `dictator-config` into `~/.local/bin/`, caches `moonshine-small`, and sets up native auto-start.
+### Build Native Packages Locally
 
-- **Linux prerequisites (Ubuntu / Pop!_OS / Debian):**
-  ```bash
-  sudo apt install xdotool xclip libportaudio2 libxcb-cursor0 libxcb-xinerama0 libxkbcommon-x11-0
-  ```
-- **macOS prerequisites:**
-  ```bash
-  brew install portaudio
-  ```
-  Grant **Microphone** and **Accessibility** permissions in *System Settings → Privacy & Security* when prompted.
-
-### Windows (PowerShell `uv` Install)
-
-```powershell
-git clone https://github.com/faisalahmedsifat/dictator.git
-cd dictator
-.\install.ps1
-```
-
-Creates Start Menu shortcuts (`Dictator` & `Dictator Settings`), caches `moonshine-small`, and registers Windows Startup automatically.
-
-### Native Standalone Bundles (`.dmg`, `.exe`, `.tar.gz`)
-
-Pushing a version tag (e.g. `git tag v2.1.0 && git push --tags`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build native bundles using [`packaging/dictator.spec`](packaging/dictator.spec) and [`packaging/dictator.iss`](packaging/dictator.iss):
-- **macOS:** `Dictator-macos-arm64.dmg` (`Dictator.app` menu-bar bundle)
-- **Windows:** `Dictator-windows-x86_64.zip` (`Dictator.exe`) & Inno Setup script
-- **Linux:** `Dictator-linux-x86_64.tar.gz`
-
-To build locally on your current OS:
 ```bash
 make package
 ```
