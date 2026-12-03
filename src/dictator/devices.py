@@ -24,7 +24,7 @@ IS_WINDOWS = sys.platform == "win32"
 if IS_LINUX:
     try:
         import pulsectl
-    except ImportError:
+    except Exception:
         pulsectl = None
 else:
     pulsectl = None

@@ -46,7 +46,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libportaudio2 portaudio19-dev xdotool xclip
+          sudo apt-get install -y libportaudio2 portaudio19-dev libpulse0 xdotool xclip
 
       - name: Install macOS PortAudio
         if: runner.os == 'macOS'
@@ -80,6 +80,7 @@ jobs:
         shell: bash
         run: |
           ./dist/Dictator/dictator --version
+          ./dist/Dictator/dictator models list
           python3 - <<'PY'
           import os, re, subprocess, sys
           root = "dist/Dictator"
